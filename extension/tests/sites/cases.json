@@ -1,0 +1,80 @@
+{
+  "//": "Chapter URLs to check. They go stale as sites change; replace any that 404. server.module is the puppeteerServer/dist/puppeteerScripts file used with --server. tracker \"page-counter\" = the tracker watches a page counter (not an end-of-chapter element), so its position is not checked.",
+  "cases": [
+    {
+      "name": "mangadex",
+      "site": "mangadex",
+      "url": "https://mangadex.org/chapter/de0cd0fb-7d31-4e67-8864-6aff21d79f09",
+      "server": {
+        "module": "mangadex.js"
+      },
+      "tracker": "page-counter"
+    },
+    {
+      "name": "mangadex-ptbr",
+      "site": "mangadex",
+      "url": "https://mangadex.org/chapter/0437ffb0-5fa3-478c-b4e3-706d15008357",
+      "server": {
+        "module": "mangadex.js"
+      },
+      "tracker": "page-counter"
+    },
+    {
+      "name": "mangafire",
+      "site": "mangafire",
+      "url": "https://mangafire.to/title/kxozr-god-level-assassin-im-the-shadow/chapter/9564468",
+      "server": {
+        "module": "mangafireV2.js",
+        "specialFetchDataArg": true
+      }
+    },
+    {
+      "name": "asura",
+      "site": "asura",
+      "url": "https://asurascans.com/comics/logging-out-is-too-hard-f212c582/chapter/19",
+      "server": {
+        "module": "asuraV4.js"
+      }
+    },
+    {
+      "name": "comix",
+      "site": "comix",
+      "url": "https://comix.to/title/xzwr-revolutionary-princess-eve/11736964-chapter-132",
+      "server": {
+        "module": "comixV3.js"
+      }
+    },
+    {
+      "name": "comix-alt-upload",
+      "site": "comix",
+      "url": "https://comix.to/title/55kym-why-the-villainess-wields-the-sword/11735287-chapter-85",
+      "server": {
+        "module": "comixV3.js"
+      }
+    },
+    {
+      "name": "comix-marriage-scam",
+      "site": "comix",
+      "url": "https://comix.to/title/50l0g-this-emperor-is-running-a-marriage-scam/11720634-chapter-48",
+      "server": {
+        "module": "comixV3.js"
+      }
+    },
+    {
+      "name": "manganato",
+      "site": "manganato",
+      "url": "https://www.manganato.gg/manga/the-dark-mage-s-return-to-enlistment/chapter-113",
+      "server": {
+        "module": "mangaNato.js"
+      }
+    },
+    {
+      "name": "mangadotnet",
+      "site": "mangaDotNet",
+      "url": "https://mangadot.net/chapter/1605262?source=user",
+      "server": {
+        "module": "mangadotnet.js"
+      }
+    }
+  ]
+}

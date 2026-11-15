@@ -1,5 +1,20 @@
 import { getAdapter } from '../sites';
 import { logger } from '../shared/logger';
+import { getProgressUpdateMode, shouldUpdateProgress } from '../shared/progressMode';
+import { waitForAddOutcome, type AddOutcome } from './addTracking';
+import {
+  OP_MAX_AGE_MS,
+  RESULT_FRESH_MS,
+  getOp,
+  isFinal,
+  isOpKey,
+  listOps,
+  newOpId,
+  putOp,
+  removeOp,
+  updateOp,
+  type PendingOp,
+} from '../shared/pendingOps';
 import type { Message } from '../shared/messaging';
 import type { SiteAdapter } from '../core/types';
 
@@ -90,7 +105,19 @@ async function showLoginWarningIfNeeded() {
   }
 }
 
-type TrackingIndicatorState = 'checking' | 'watching' | 'tracking' | 'read';
+type TrackingIndicatorState = 'checking' | 'watching' | 'tracking' | 'read' | 'adding' | 'saving';
+
+const INDICATOR_LABELS: Record<TrackingIndicatorState, string> = {
+  checking: 'Checking if tracking…',
+  watching: 'Watching · not saved',
+  tracking: 'Tracking · synced',
+  read: 'Marked read',
+  adding: 'Adding to your list…',
+  saving: 'Saving progress…',
+};
+
+// States with a request in flight show a spinner instead of the dot
+const BUSY_INDICATOR_STATES: TrackingIndicatorState[] = ['adding', 'saving'];
 
 let trackingIndicatorHost: HTMLDivElement | null = null;
 let trackingIndicatorPill: HTMLDivElement | null = null;
@@ -98,7 +125,37 @@ let trackingIndicatorCollapsed = false;
 let trackingIndicatorDisabled = false;
 let trackingIndicatorState: TrackingIndicatorState | null = null;
 
+// The indicator shows a base state (checking / watching / tracking / read) unless an add or
+// progress save for this page's manga is still running, which shows a spinner on top. Running
+// work comes from pending ops in storage, so it survives going to the next chapter.
+let indicatorBase: TrackingIndicatorState | null = null;
+let pageSourceId: string | null = null;
+let pageAdapter: SiteAdapter | null = null;
+const workingOps = new Map<string, PendingOp>();
+
+function busyIndicatorState(): TrackingIndicatorState | null {
+  if (!pageSourceId) return null;
+  let busy: TrackingIndicatorState | null = null;
+  for (const op of workingOps.values()) {
+    if (op.sourceId !== pageSourceId) continue;
+    if (op.kind === 'add') return 'adding';
+    busy = 'saving';
+  }
+  return busy;
+}
+
+/** Sets the base state; a running add/save for this manga still shows its spinner on top. */
 function updateTrackingIndicator(state: TrackingIndicatorState) {
+  indicatorBase = state;
+  refreshTrackingIndicator();
+}
+
+function refreshTrackingIndicator() {
+  const state = busyIndicatorState() ?? indicatorBase;
+  if (state) renderTrackingIndicator(state);
+}
+
+function renderTrackingIndicator(state: TrackingIndicatorState) {
   trackingIndicatorState = state;
   if (trackingIndicatorDisabled) return;
 
@@ -113,15 +170,21 @@ function updateTrackingIndicator(state: TrackingIndicatorState) {
     style.textContent = `
       .pill { display:flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid rgba(148,163,184,.2); border-radius:999px; background:#0f172a; color:#cbd5e1; box-shadow:0 8px 24px rgba(2,6,23,.45); font:12px/1 system-ui,sans-serif; cursor:pointer; }
       .pill.collapsed { padding:7px; }
-      .pill.collapsed span:last-child { display:none; }
-      .dot { display:inline-flex; align-items:center; justify-content:center; width:7px; height:7px; border-radius:50%; background:#60a5fa; box-shadow:0 0 0 3px rgba(96,165,250,.16); font-size:7px; line-height:1; color:#eff6ff; }
+      .pill.collapsed .label { display:none; }
+      .dot { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:7px; height:7px; border-radius:50%; background:#60a5fa; box-shadow:0 0 0 3px rgba(96,165,250,.16); font-size:7px; line-height:1; color:#eff6ff; }
       .checking { color:#fef3c7; }
       .checking .dot { background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.18); }
       .tracking { color:#dcfce7; }
       .tracking .dot { background:#4ade80; box-shadow:0 0 0 3px rgba(74,222,128,.16); }
       .read { color:#dcfce7; }
-      .read .dot { background:#15803d; color:#f0fdf4; box-shadow:0 0 0 3px rgba(21,128,61,.2); }
-      .read .dot { width:10px; height:10px; font-size:8px; font-weight:800; }
+      .read .dot { width:10px; height:10px; font-size:8px; font-weight:800; background:#15803d; color:#f0fdf4; box-shadow:0 0 0 3px rgba(21,128,61,.2); }
+      .busy { color:#dbeafe; }
+      .busy .dot { width:11px; height:11px; margin:-2px; background:transparent; box-shadow:none; border:2px solid rgba(96,165,250,.25); border-top-color:#60a5fa; animation:tomari-spin .8s linear infinite; }
+      @keyframes tomari-spin { to { transform:rotate(360deg); } }
+      @keyframes tomari-pulse { 50% { opacity:.35; } }
+      @media (prefers-reduced-motion: reduce) {
+        .busy .dot { animation:tomari-pulse 1.6s ease-in-out infinite; }
+      }
     `;
 
     trackingIndicatorPill = document.createElement('div');
@@ -136,6 +199,10 @@ function updateTrackingIndicator(state: TrackingIndicatorState) {
     const dot = document.createElement('span');
     dot.className = 'dot';
     const label = document.createElement('span');
+    label.className = 'label';
+    // Announce state changes (e.g. "Saving progress…" -> "Marked read") to screen readers
+    label.setAttribute('role', 'status');
+    label.setAttribute('aria-live', 'polite');
     trackingIndicatorPill.append(dot, label);
     shadow.append(style, trackingIndicatorPill);
     document.documentElement.appendChild(trackingIndicatorHost);
@@ -144,39 +211,30 @@ function updateTrackingIndicator(state: TrackingIndicatorState) {
   const pill = trackingIndicatorPill;
   if (!pill) return;
 
-  const isChecking = state === 'checking';
-  const isTracking = state === 'tracking';
-  const isRead = state === 'read';
-  const dot = pill.firstElementChild as HTMLElement | null;
+  const busy = BUSY_INDICATOR_STATES.includes(state);
+  const stateClass = busy ? 'busy' : state === 'watching' ? '' : state;
+  pill.className = ['pill', stateClass, trackingIndicatorCollapsed ? 'collapsed' : '']
+    .filter(Boolean)
+    .join(' ');
+  pill.setAttribute('aria-busy', String(busy));
 
-  pill.className = `${isChecking ? 'pill checking' : isRead ? 'pill read' : isTracking ? 'pill tracking' : 'pill'}${trackingIndicatorCollapsed ? ' collapsed' : ''}`;
-  if (dot) {
-    dot.textContent = isRead ? '✓' : '';
-    dot.style.width = isRead ? '10px' : '7px';
-    dot.style.height = isRead ? '10px' : '7px';
-    dot.style.fontSize = isRead ? '8px' : '7px';
-    dot.style.fontWeight = isRead ? '800' : '400';
-    dot.style.color = isRead ? '#f0fdf4' : '#eff6ff';
-    dot.style.background = isRead ? '#15803d' : isTracking ? '#4ade80' : '#60a5fa';
-    dot.style.boxShadow = isRead
-      ? '0 0 0 3px rgba(21,128,61,.2)'
-      : isTracking
-        ? '0 0 0 3px rgba(74,222,128,.16)'
-        : '0 0 0 3px rgba(96,165,250,.16)';
-  }
-  pill.lastElementChild!.textContent = isChecking
-    ? 'Checking if tracking…'
-    : isRead
-      ? 'Marked read'
-      : isTracking
-        ? 'Tracking · synced'
-        : 'Watching · not saved';
+  const dot = pill.firstElementChild as HTMLElement | null;
+  if (dot) dot.textContent = state === 'read' ? '✓' : '';
+  pill.lastElementChild!.textContent = INDICATOR_LABELS[state];
 }
 
 function hideTrackingIndicator() {
   trackingIndicatorHost?.remove();
   trackingIndicatorHost = null;
   trackingIndicatorPill = null;
+}
+
+/** Forget the page's manga (SPA navigation); the indicator is rebuilt for the next one. */
+function resetPageIndicator() {
+  hideTrackingIndicator();
+  indicatorBase = null;
+  pageSourceId = null;
+  pageAdapter = null;
 }
 
 function sendMessageToBackground<T extends Message>(message: T): Promise<any> {
@@ -197,6 +255,8 @@ async function isTrackingManga(
     currentIndex: number;
     currentChap: string;
     slugList: string[];
+    /** Chapter numbers parallel to slugList (missing from older backends) */
+    chapterTextList?: string[];
   };
 }> {
   const response = await sendMessageToBackground({
@@ -207,26 +267,198 @@ async function isTrackingManga(
   return { isTracking: response?.isTracking, mangaData: response?.mangaData };
 }
 
-async function addTracking(
+/**
+ * Index of this chapter in the stored list: exact id first, then the adapter's own lookup, then
+ * by chapter number (a different group's upload of the same chapter has a different id).
+ */
+async function locateChapter(
+  adapter: SiteAdapter,
+  mangaData: { slugList: string[]; chapterTextList?: string[] },
+  chapterId: string
+): Promise<number> {
+  const exact = mangaData.slugList.indexOf(chapterId);
+  if (exact !== -1) return exact;
+
+  if (adapter.findChapterIndex) {
+    const found = await adapter.findChapterIndex(mangaData.slugList, chapterId);
+    if (found !== -1) return found;
+  }
+
+  const number = adapter.getChapterNumber?.();
+  const numbers = mangaData.chapterTextList;
+  if (number == null || !Number.isFinite(number) || numbers?.length !== mangaData.slugList.length)
+    return -1;
+
+  const index = numbers.findIndex((text) => text !== '' && Number(text) === number);
+  if (index !== -1) logger.info('Matched chapter by number', { chapterId, number, index });
+  return index;
+}
+
+// ---- Pending work (adds and progress saves) -------------------------------------------------
+// Each add/save is stored as a pending op (shared/pendingOps). Whichever page is open shows the
+// spinner, keeps polling an add, and reports the result, so leaving for the next chapter mid-way
+// doesn't lose either. The background records queue/save outcomes on the op itself.
+
+const pollingOps = new Set<string>();
+const reportedOps = new Set<string>();
+
+function noteOp(op: PendingOp | null, id?: string) {
+  if (op && !isFinal(op)) workingOps.set(op.id, op);
+  else workingOps.delete(op?.id ?? id ?? '');
+  refreshTrackingIndicator();
+}
+
+/** Records a final status unless another page already did. */
+async function finishOp(id: string, changes: Partial<PendingOp>) {
+  const current = await getOp(id);
+  if (!current || isFinal(current)) return;
+  await updateOp(id, { ...changes, finishedAt: Date.now() });
+}
+
+async function pollAddOp(op: PendingOp) {
+  if (pollingOps.has(op.id)) return;
+  pollingOps.add(op.id);
+  try {
+    const outcome: AddOutcome | null = await waitForAddOutcome(
+      sendMessageToBackground,
+      async () => {
+        const current = await getOp(op.id);
+        return current && !isFinal(current) ? current : null;
+      },
+      { startedAt: op.startedAt, maxWaitMs: OP_MAX_AGE_MS.add }
+    );
+    if (!outcome) return; // finished elsewhere or removed
+    if (outcome.state === 'added') await finishOp(op.id, { status: 'added' });
+    else if (outcome.state === 'failed') await finishOp(op.id, { status: 'failed', error: outcome.error });
+    else await finishOp(op.id, { status: 'pending' });
+  } catch (error) {
+    logger.warn('Polling add status failed', error);
+  } finally {
+    pollingOps.delete(op.id);
+  }
+}
+
+/** Tells the user how a finished op went, once. */
+async function reportOp(op: PendingOp) {
+  if (op.shown || reportedOps.has(op.id)) return;
+  reportedOps.add(op.id);
+  workingOps.delete(op.id);
+  await updateOp(op.id, { shown: true });
+  window.setTimeout(() => void removeOp(op.id), 30000);
+
+  const here = pageSourceId !== null && op.sourceId === pageSourceId;
+  const name = op.title || op.sourceId;
+
+  if (op.kind === 'add') {
+    if (op.status === 'added') {
+      showNotification(`📚 "${name}" added to your list!`, 'success');
+      if (here) updateTrackingIndicator('tracking');
+    } else if (op.status === 'failed') {
+      showNotification(`❌ Couldn't add "${name}": ${op.error || 'unknown error'}`, 'error', 6000);
+      if (here) updateTrackingIndicator('watching');
+    } else {
+      showNotification(
+        `"${name}" is still being added. It will show up in your list once the server finishes.`,
+        'info',
+        7000
+      );
+      if (here) updateTrackingIndicator('watching');
+    }
+  } else if (op.status === 'saved') {
+    // Still on the chapter that was finished: the indicator says it. Moved on: say it here.
+    if (here && op.chapterId === pageAdapter?.getChapterId()) updateTrackingIndicator('read');
+    else {
+      showNotification(`Progress saved for "${name}"`, 'success');
+      if (here) updateTrackingIndicator('tracking');
+    }
+  } else {
+    showNotification(
+      `Couldn't save progress for "${name}": ${op.error || 'unknown error'}`,
+      'error',
+      6000
+    );
+    if (here) updateTrackingIndicator('tracking');
+  }
+  refreshTrackingIndicator();
+}
+
+function handleOpChange(id: string, op: PendingOp | null) {
+  noteOp(op, id);
+  if (!op) return;
+  if (isFinal(op)) {
+    if (!op.shown) void reportOp(op);
+  } else if (op.kind === 'add') {
+    // Keep it moving even if the page that started it is gone
+    void pollAddOp(op);
+  }
+}
+
+/** On page load / navigation: resume running work, report results that landed meanwhile. */
+async function syncPendingOps() {
+  const now = Date.now();
+  for (const op of await listOps()) {
+    if (isFinal(op)) {
+      const age = now - (op.finishedAt ?? op.startedAt);
+      if (!op.shown && age < RESULT_FRESH_MS) void reportOp(op);
+      else if (age >= RESULT_FRESH_MS) void removeOp(op.id);
+      continue;
+    }
+    if (now - op.startedAt > OP_MAX_AGE_MS[op.kind]) {
+      workingOps.delete(op.id);
+      void removeOp(op.id);
+      continue;
+    }
+    workingOps.set(op.id, op);
+    if (op.kind === 'add') void pollAddOp(op);
+  }
+  refreshTrackingIndicator();
+}
+
+function hasWorkingAdd(sourceId: string) {
+  for (const op of workingOps.values()) {
+    if (op.kind === 'add' && op.sourceId === sourceId) return true;
+  }
+  return false;
+}
+
+/** Starts adding the manga; progress and the result are shown via the pending op. */
+async function startAdd(
   sourceId: string,
   siteName: string,
   url: string,
-  currentPage: number,
-  totalPages: number,
-  title?: string,
-  userCat = 'reading'
-): Promise<boolean> {
+  title: string,
+  currentPage = 0,
+  totalPages = 0
+) {
+  const op: PendingOp = {
+    id: newOpId('add'),
+    kind: 'add',
+    sourceId,
+    siteName,
+    title,
+    startedAt: Date.now(),
+    status: 'working',
+  };
+  await putOp(op);
+  noteOp(op);
+  void pollAddOp(op);
+
   const response = await sendMessageToBackground({
     type: 'ADD_TRACKING',
-    payload: { sourceId, siteName, url, currentPage, totalPages, title, userCat },
+    payload: { sourceId, siteName, url, currentPage, totalPages, title, userCat: 'reading', opId: op.id },
   });
-
-  return response?.success === true;
+  // The background records rejections on the op; no response at all means it never got there
+  if (response === undefined) {
+    await finishOp(op.id, { status: 'failed', error: "couldn't reach the extension's background" });
+  }
 }
 
-async function sendChapterReached(
+/** Saves progress; the background records the outcome on the pending op. */
+async function startSave(
   sourceId: string,
   siteName: string,
+  title: string,
+  chapterId: string,
   url: string,
   timeSpent: number,
   mangaData: {
@@ -234,18 +466,35 @@ async function sendChapterReached(
     currentIndex: number;
     currentChap: string;
     slugList: string[];
+    chapterTextList?: string[];
   },
   newIndex: number
-): Promise<boolean> {
+) {
+  const op: PendingOp = {
+    id: newOpId('save'),
+    kind: 'save',
+    sourceId,
+    siteName,
+    title,
+    chapterId,
+    startedAt: Date.now(),
+    status: 'working',
+  };
+  await putOp(op);
+  noteOp(op);
+
   const response = await sendMessageToBackground({
     type: 'CHAPTER_REACHED',
-    payload: { url, timeSpent, mangaData, newIndex },
+    payload: { url, timeSpent, mangaData, newIndex, opId: op.id },
   });
-
-  return response?.success === true;
+  if (response === undefined) {
+    await finishOp(op.id, { status: 'failed', error: "couldn't reach the extension's background" });
+  }
 }
 
-function createTrackingPrompt(title: string, sourceId: string): Promise<boolean> {
+type TrackingPromptChoice = 'track' | 'later' | 'never';
+
+function createTrackingPrompt(title: string, sourceId: string): Promise<TrackingPromptChoice> {
   return new Promise((resolve) => {
     const host = document.createElement('div');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -306,6 +555,13 @@ function createTrackingPrompt(title: string, sourceId: string): Promise<boolean>
         background: #3b82f6;
         color: white;
       }
+      .never {
+        background: transparent;
+        color: #94a3b8;
+        margin-right: auto;
+        padding-left: 0;
+        padding-right: 0;
+      }
       button:hover {
         filter: brightness(1.08);
       }
@@ -325,15 +581,19 @@ function createTrackingPrompt(title: string, sourceId: string): Promise<boolean>
     const buttons = document.createElement('div');
     buttons.className = 'buttons';
 
+    const neverButton = document.createElement('button');
+    neverButton.className = 'never';
+    neverButton.textContent = "Don't ask again";
+
     const cancelButton = document.createElement('button');
     cancelButton.className = 'cancel';
-    cancelButton.textContent = 'No, thanks';
+    cancelButton.textContent = 'Not now';
 
     const confirmButton = document.createElement('button');
     confirmButton.className = 'confirm';
     confirmButton.textContent = 'Start tracking';
 
-    buttons.append(cancelButton, confirmButton);
+    buttons.append(neverButton, cancelButton, confirmButton);
     banner.append(heading, description, buttons);
     shadow.append(style, banner);
     document.documentElement.appendChild(host);
@@ -342,23 +602,112 @@ function createTrackingPrompt(title: string, sourceId: string): Promise<boolean>
       host.remove();
     };
 
+    neverButton.addEventListener('click', () => {
+      cleanup();
+      resolve('never');
+    });
+
     cancelButton.addEventListener('click', () => {
       cleanup();
-      resolve(false);
+      resolve('later');
     });
 
     confirmButton.addEventListener('click', () => {
       cleanup();
-      resolve(true);
+      resolve('track');
     });
   });
 }
 
-async function askStartTracking(title: string, sourceId: string) {
-  return createTrackingPrompt(title, sourceId);
+// "Don't ask again" is kept per manga in chrome.storage; "Not now" lasts for this tab's session.
+const MUTED_PROMPTS_KEY = 'trackingPromptMuted';
+const promptKey = (siteName: string, sourceId: string) => `${siteName}:${sourceId}`;
+
+function getMutedPrompts(): Promise<Record<string, number>> {
+  return new Promise((resolve) =>
+    chrome.storage.local.get(MUTED_PROMPTS_KEY, (data) => resolve(data?.[MUTED_PROMPTS_KEY] ?? {}))
+  );
 }
 
-function showNotification(message: string, isSuccess: boolean, durationMs = 3000) {
+async function setPromptMuted(key: string, muted: boolean) {
+  const current = await getMutedPrompts();
+  if (muted) current[key] = Date.now();
+  else delete current[key];
+  await new Promise<void>((resolve) =>
+    chrome.storage.local.set({ [MUTED_PROMPTS_KEY]: current }, () => resolve())
+  );
+}
+
+function isPromptSnoozed(key: string): boolean {
+  try {
+    return sessionStorage.getItem(`tomari:promptSnoozed:${key}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function snoozePrompt(key: string) {
+  try {
+    sessionStorage.setItem(`tomari:promptSnoozed:${key}`, '1');
+  } catch {
+    // storage blocked; the prompt will just come back next chapter
+  }
+}
+
+/**
+ * Asks whether to track this manga and records a "Not now" / "Don't ask again" answer.
+ * `force` (the popup's Start tracking button) asks even when the prompt was muted.
+ */
+async function askStartTracking(
+  title: string,
+  sourceId: string,
+  siteName: string,
+  force = false
+): Promise<boolean> {
+  const key = promptKey(siteName, sourceId);
+
+  if (!force) {
+    if (isPromptSnoozed(key)) {
+      logger.info('Tracking prompt snoozed for this session', key);
+      return false;
+    }
+    if ((await getMutedPrompts())[key]) {
+      logger.info('Tracking prompt muted for this manga', key);
+      return false;
+    }
+  }
+
+  const choice = await createTrackingPrompt(title, sourceId);
+  if (choice === 'never') {
+    await setPromptMuted(key, true);
+    showNotification(
+      `Won't ask about "${title || sourceId}" again. Use "Start tracking" in the extension popup to add it later.`,
+      'info',
+      5000
+    );
+    return false;
+  }
+  if (choice === 'later') {
+    snoozePrompt(key);
+    return false;
+  }
+
+  await setPromptMuted(key, false);
+  return true;
+}
+
+/** The manga's name from the adapter, falling back to the tab title. */
+function getMangaTitle(adapter: SiteAdapter | null | undefined): string {
+  try {
+    return adapter?.getTitle?.() || document.title;
+  } catch {
+    return document.title;
+  }
+}
+
+type NotificationKind = 'success' | 'error' | 'info';
+
+function showNotification(message: string, kind: NotificationKind, durationMs = 3000) {
   const host = document.createElement('div');
   const shadow = host.attachShadow({ mode: 'closed' });
 
@@ -393,6 +742,10 @@ function showNotification(message: string, isSuccess: boolean, durationMs = 3000
       background: rgba(239, 68, 68, 0.96);
       color: #fee2e2;
     }
+    .info {
+      background: rgba(15, 23, 42, 0.96);
+      color: #e2e8f0;
+    }
     @keyframes slideIn {
       from {
         transform: translateY(100%);
@@ -406,7 +759,7 @@ function showNotification(message: string, isSuccess: boolean, durationMs = 3000
   `;
 
   const toast = document.createElement('div');
-  toast.className = `toast ${isSuccess ? 'success' : 'error'}`;
+  toast.className = `toast ${kind}`;
   toast.textContent = message;
 
   shadow.append(style, toast);
@@ -418,7 +771,7 @@ function showNotification(message: string, isSuccess: boolean, durationMs = 3000
 }
 
 async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
-  const sourceId = adapter.getSourceId();
+  const sourceId = await adapter.getSourceId();
   const siteName = adapter.getSiteName();
   const chapterId = adapter.getChapterId();
 
@@ -427,7 +780,7 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
     return;
   }
 
-  const title = document.title;
+  const title = getMangaTitle(adapter);
   const url = location.href;
   const currentPage = data.currentPage ?? 0;
   const totalPages = data.totalPages ?? 0;
@@ -445,7 +798,7 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
         totalPages,
       });
 
-      const newIndex = mangaData.slugList.findIndex((slug) => slug === chapterId);
+      const newIndex = await locateChapter(adapter, mangaData, chapterId);
 
       if (newIndex === -1) {
         logger.warn('Current chapter ID not found in manga data slug list', {
@@ -453,44 +806,66 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
           slugList: mangaData.slugList,
         });
         updateTrackingIndicator('watching');
+        showNotification(
+          `Progress not saved: this chapter isn't in your list for "${title}" yet. It may be newer than the last sync.`,
+          'info',
+          6000
+        );
         return;
       }
 
-      const success = await sendChapterReached(
-        sourceId,
-        siteName,
-        url,
-        timeSpent,
-        mangaData,
-        newIndex
-      );
-
-      if (!success) {
-        logger.warn('Failed to send chapter completion event');
-        updateTrackingIndicator('watching');
+      // User setting: which finished chapters may replace the saved chapter
+      const mode = await getProgressUpdateMode();
+      if (!shouldUpdateProgress(mode, mangaData.currentIndex, newIndex)) {
+        logger.info('Not updating progress for this chapter', {
+          mode,
+          newIndex,
+          currentIndex: mangaData.currentIndex,
+        });
+        updateTrackingIndicator('tracking');
+        // Re-finishing the saved chapter changes nothing, so there's nothing to explain
+        if (newIndex !== mangaData.currentIndex) {
+          const saved = mangaData.currentChap ? `Ch. ${mangaData.currentChap}` : 'your saved chapter';
+          showNotification(
+            mode === 'next'
+              ? `Progress not updated: only the chapter right after ${saved} counts (setting in the extension popup).`
+              : `Progress not updated: this chapter is before ${saved} (setting in the extension popup).`,
+            'info',
+            5000
+          );
+        }
         return;
       }
 
-      updateTrackingIndicator('read');
+      // Base state while saving; the spinner and the result come from the pending op
+      updateTrackingIndicator('tracking');
+      await startSave(sourceId, siteName, title, chapterId, url, timeSpent, mangaData, newIndex);
       return;
     }
 
-    const shouldTrack = await askStartTracking(title, sourceId);
+    // Still being added (maybe from the previous chapter): don't ask again
+    if (hasWorkingAdd(sourceId)) {
+      showNotification(
+        `"${title || sourceId}" is still being added to your list. Progress saves for chapters you finish after that.`,
+        'info',
+        6000
+      );
+      return;
+    }
+
+    const shouldTrack = await askStartTracking(title, sourceId, siteName);
     if (!shouldTrack) {
-      logger.info('User declined to start tracking manga', sourceId);
+      logger.info('Not tracking manga', sourceId);
       return;
     }
 
     logger.info('Starting tracking for manga', { sourceId, siteName, title });
-    const added = await addTracking(sourceId, siteName, url, currentPage, totalPages, title);
-    if (added) {
-      updateTrackingIndicator('tracking');
-      showNotification(`📚 "${title || sourceId}" added to your list!`, true);
-    } else {
-      showNotification(`❌ Failed to add "${title || sourceId}"`, false);
-    }
+    updateTrackingIndicator('watching');
+    await startAdd(sourceId, siteName, url, title, currentPage, totalPages);
   } catch (error) {
     logger.error('Tracking server communication failed', error);
+    if (indicatorBase === 'checking') updateTrackingIndicator('watching');
+    showNotification("Couldn't reach the tracking server", 'error', 5000);
   }
 }
 
@@ -521,6 +896,16 @@ async function main() {
     trackingIndicatorCollapsed = indicatorSettings?.trackingIndicatorCollapsed === true;
     trackingIndicatorDisabled = indicatorSettings?.trackingIndicatorDisabled === true;
 
+    // Pending adds/saves (possibly started on the previous chapter): listen before resuming,
+    // so a result that lands while this page is still loading isn't missed
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      for (const [key, change] of Object.entries(changes)) {
+        if (isOpKey(key)) handleOpChange(key.slice(key.indexOf(':') + 1), change.newValue ?? null);
+      }
+    });
+    void syncPendingOps();
+
     let tracker: any = null;
     let trackerGeneration = 0;
 
@@ -528,6 +913,17 @@ async function main() {
       if (tracker || !adapter) return;
       const trackerAdapter = adapter;
       const generation = trackerGeneration;
+      // Identify the page's manga right away (the tracker may take a while to find the end of
+      // the chapter), so an add/save still running from the previous chapter shows immediately
+      pageAdapter = trackerAdapter;
+      void Promise.resolve(trackerAdapter.getSourceId())
+        .then((sourceId) => {
+          if (generation === trackerGeneration && trackerAdapter === adapter) {
+            pageSourceId = sourceId;
+            refreshTrackingIndicator();
+          }
+        })
+        .catch(() => {});
       try {
         const nextTracker = await trackerAdapter.createTracker((data) => {
           logger.info('Chapter completed', data);
@@ -542,13 +938,14 @@ async function main() {
         tracker = nextTracker;
         tracker.start();
         updateTrackingIndicator('checking');
-        void isTrackingManga(trackerAdapter.getSourceId(), trackerAdapter.getSiteName()).then(
-          ({ isTracking }) => {
+        void Promise.resolve(trackerAdapter.getSourceId())
+          .then((sourceId) => isTrackingManga(sourceId, trackerAdapter.getSiteName()))
+          .then(({ isTracking }) => {
             if (tracker === nextTracker) {
               updateTrackingIndicator(isTracking ? 'tracking' : 'watching');
             }
-          }
-        );
+          })
+          .catch((err) => logger.warn('Unable to check tracking state', err));
         logger.info('Tracker started');
       } catch (err) {
         logger.warn('Failed to create/start tracker', err);
@@ -563,7 +960,7 @@ async function main() {
         // ignore
       }
       tracker = null;
-      hideTrackingIndicator();
+      resetPageIndicator();
       logger.info('Tracker stopped');
     }
 
@@ -623,6 +1020,7 @@ async function main() {
       void showLoginWarningIfNeeded();
     }
 
+
     // Respect a global pause flag stored in chrome.storage.local
     if (adapter && !(await isTrackingPaused())) {
       await startTracker();
@@ -635,7 +1033,7 @@ async function main() {
       if (changes.trackingIndicatorDisabled) {
         trackingIndicatorDisabled = changes.trackingIndicatorDisabled.newValue === true;
         if (trackingIndicatorDisabled) hideTrackingIndicator();
-        else if (trackingIndicatorState) updateTrackingIndicator(trackingIndicatorState);
+        else refreshTrackingIndicator();
       }
       if (changes.trackingPaused) {
         const newVal = changes.trackingPaused.newValue === true;
@@ -654,9 +1052,9 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
     try {
       if (msg.type === 'GET_PAGE_INFO') {
         const adapter = getAdapter();
-        const sourceId = adapter?.getSourceId?.() ?? null;
+        const sourceId = (await adapter?.getSourceId?.()) ?? null;
         const siteName = adapter?.getSiteName?.() ?? null;
-        const title = document.title;
+        const title = getMangaTitle(adapter);
         const url = location.href;
 
         if (!sourceId) {
@@ -671,29 +1069,23 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
 
       if (msg.type === 'OPEN_TRACK_PROMPT') {
         const adapter = getAdapter();
-        const sourceId = adapter?.getSourceId?.() ?? null;
-        const title = document.title;
+        const sourceId = (await adapter?.getSourceId?.()) ?? null;
+        const title = getMangaTitle(adapter);
         if (!sourceId) {
           sendResponse({ started: false });
           return;
         }
 
-        const should = await askStartTracking(title, sourceId);
+        // Asked for explicitly from the popup, so show it even if this manga's prompt was muted
+        const should = await askStartTracking(title, sourceId, adapter?.getSiteName?.() ?? '', true);
         if (!should) {
           sendResponse({ started: false });
           return;
         }
 
-        // attempt to add tracking via background
-        const added = await addTracking(
-          sourceId,
-          adapter?.getSiteName?.() ?? '',
-          location.href,
-          0,
-          0,
-          title
-        );
-        sendResponse({ started: !!added });
+        // The popup closes long before an add finishes; progress shows on the page
+        await startAdd(sourceId, adapter?.getSiteName?.() ?? '', location.href, title);
+        sendResponse({ started: true });
         return;
       }
 

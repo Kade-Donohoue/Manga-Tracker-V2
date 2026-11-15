@@ -5,10 +5,60 @@ import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
 import { Queue, Worker, Job } from 'bullmq';
 import { connection } from '../connections';
-import { Page } from 'patchright';
+import { Page, Route } from 'patchright';
+import { COMIX_HARVEST_CHAPTERS_JS } from './comixHarvestChapters';
 
 const comix = 'comix-site';
 const ENABLED = true;
+
+// Comix's own official group; preferred when deduplicating (same as the keiyoushi extension)
+const OFFICIAL_GROUP_ID = 10702;
+/** Hard cap on one chapter-list harvest (~959 rows took ~5-8 min with pacing). */
+const HARVEST_TIMEOUT_MS = 20 * 60 * 1000;
+
+/** Spaces chapter-list API requests 2.5-5s apart at random, shared by every job. */
+const chapterListPacer = (() => {
+  let nextAt = 0;
+  return {
+    async waitForSlot() {
+      const now = Date.now();
+      const start = Math.max(now, nextAt);
+      nextAt = start + 2500 + Math.random() * 2500;
+      if (start > now) await new Promise((resolve) => setTimeout(resolve, start - now));
+    },
+  };
+})();
+
+function safePathname(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return '';
+  }
+}
+
+/** /api/v1/manga/{id}/chapters */
+function isChapterListRequest(path: string): boolean {
+  const seg = path.split('/').filter(Boolean);
+  return seg.length === 5 && seg[0] === 'api' && seg[1] === 'v1' && seg[2] === 'manga' && seg[4] === 'chapters';
+}
+
+/** Extension's dedupe order: official, then official group, then votes, then newer upload id. */
+function isBetterChapter(candidate: ComixChapter, current: ComixChapter): boolean {
+  const newOfficial = candidate.isOfficial === true;
+  const curOfficial = current.isOfficial === true;
+  if (newOfficial !== curOfficial) return newOfficial;
+
+  const newOfficialGroup = candidate.group?.id === OFFICIAL_GROUP_ID;
+  const curOfficialGroup = current.group?.id === OFFICIAL_GROUP_ID;
+  if (newOfficialGroup !== curOfficialGroup) return newOfficialGroup;
+
+  const newVotes = Number(candidate.votes ?? 0);
+  const curVotes = Number(current.votes ?? 0);
+  if (newVotes !== curVotes) return newVotes > curVotes;
+
+  return Number(candidate.id ?? 0) > Number(current.id ?? 0);
+}
 
 export const comixQueue = new Queue(comix, {
   connection,
@@ -103,8 +153,10 @@ export async function getManga(
     let allowAllRequests: boolean = false;
     const allowRequests = ['comix', 'challenges.cloudflare.com'];
     const forceAllow = ['/api/v1'];
+    // Same as the keiyoushi extension: endpoints the site calls that we never need
+    const unusedSitePaths = ['/api/v1/client-errors', '/api/v1/threads/', '/assets/uploads/'];
+    // CSS is left on: the chapter harvester taps controls by on-screen position, so layout must be real
     const blockRequests = [
-      '.css',
       'facebook',
       'fbcdn.net',
       'bidgear',
@@ -113,35 +165,37 @@ export async function getManga(
       '.svg',
       '.webp',
     ];
-    await page.route('**/*', async (route) => {
-      if (allowAllRequests) {
-        await route.continue();
-        return;
-      }
+    // The page can close while a request is still being handled (e.g. waiting on the pacer),
+    // so every route call is guarded; a rejection here would otherwise be unhandled.
+    const handleRoute = async (route: Route) => {
+      if (allowAllRequests) return route.continue();
 
       const u = route.request().url();
+      const path = safePathname(u);
 
-      if (match(u, forceAllow)) {
-        await route.continue();
-        return;
+      if (unusedSitePaths.some((p) => path.startsWith(p))) return route.abort();
+
+      // Comix blocks chapter-list paging that is too fast or evenly spaced
+      if (isChapterListRequest(path)) {
+        await chapterListPacer.waitForSlot();
+        if (page.isClosed()) return;
       }
 
-      if (!match(u, allowRequests)) {
-        await route.abort();
-        return;
-      }
+      if (match(u, forceAllow)) return route.continue();
+      if (!match(u, allowRequests)) return route.abort();
+      if (route.request().resourceType() === 'image') return route.abort();
+      if (match(u, blockRequests)) return route.abort();
 
-      if (route.request().resourceType() === 'image') {
-        await route.abort();
-        return;
+      return route.continue();
+    };
+    await page.route('**/*', async (route) => {
+      try {
+        await handleRoute(route);
+      } catch (err) {
+        if (!page.isClosed() && config.debug.verboseLogging) {
+          console.warn('[Comix] route handler error:', err);
+        }
       }
-
-      if (match(u, blockRequests)) {
-        await route.abort();
-        return;
-      }
-
-      await route.continue();
     });
 
     job.updateProgress(0);
@@ -161,11 +215,55 @@ export async function getManga(
     job.updateProgress(5);
     job.log(logWithTimestamp('Url Parsed.'));
 
-    await page.goto(overviewUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: 10000,
+    // Marks the site's ad overlay as already shown so it never covers the page (as the extension does)
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem('__pu1', '[' + Date.now() + ']');
+      } catch {}
+    });
+    // Refuse the site's first-click ad window
+    page.on('popup', (popup) => {
+      popup.close().catch(() => {});
     });
 
+    job.log(logWithTimestamp('Loading title page for chapter list'));
+    await page.goto(`https://comix.to/title/${mangaSegment}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+
+    // The harvester takes the manga id from "/title/{id}-{slug}" and uses it to ignore other
+    // titles' chapter links. A slugless URL ("/title/55kym") still renders, so reload it with the slug.
+    if (!/^\/title\/[a-z0-9]+-/i.test(new URL(page.url()).pathname)) {
+      const sluggedPath = await page
+        .waitForFunction(
+          (id) => {
+            for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+              const m = new RegExp('^(/title/' + id + '-[^/?#]+)/\\d+-chapter-', 'i').exec(
+                a.getAttribute('href') || ''
+              );
+              if (m) return m[1];
+            }
+            return null;
+          },
+          mangaId,
+          { timeout: 30000, polling: 250 }
+        )
+        .then((h) => h.jsonValue() as Promise<string>)
+        .catch(() => null);
+
+      if (sluggedPath) {
+        job.log(logWithTimestamp(`Reloading slugged title page ${sluggedPath}`));
+        await page.goto(`https://comix.to${sluggedPath}`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 30000,
+        });
+      } else {
+        job.log(logWithTimestamp('Could not find slugged title path; harvesting without it'));
+      }
+    }
+
+    job.updateProgress(10);
     const rawChapters = await getChapterList(page, mangaId);
 
     const { slugList, chapterTextList, currentChapterIndex } = dedupeChapters(rawChapters, url);
@@ -234,7 +332,21 @@ export async function getManga(
         }
       );
 
-      const imageUrl = await imageSelect?.evaluate((el) => el.getAttribute('src'));
+      // src is site-relative ("/images/covers/..@280.jpg"); srcset also lists the full-size
+      // (600w) cover, so take the widest candidate and resolve it against the page URL.
+      const imageUrl = await imageSelect?.evaluate((el) => {
+        const img = el as HTMLImageElement;
+        const best = (img.getAttribute('srcset') || '')
+          .split(',')
+          .map((part) => {
+            const [u, w] = part.trim().split(/\s+/);
+            return { u, w: parseInt(w || '0', 10) || 0 };
+          })
+          .filter((c) => c.u)
+          .sort((a, b) => b.w - a.w)[0]?.u;
+        const raw = best || img.getAttribute('src');
+        return raw ? new URL(raw, location.href).href : null;
+      });
 
       if (!imageUrl) {
         throw new Error('Unable to find cover image');
@@ -297,7 +409,10 @@ export async function getManga(
     };
   } catch (err) {
     job.log(logWithTimestamp(`Error: ${err}`));
-    console.warn(`Unable to fetch data for: ${url}`);
+    console.warn(
+      `Unable to fetch data for: ${url} -`,
+      err instanceof Error ? err.message : String(err)
+    );
     if (config.debug.verboseLogging) console.warn(err);
 
     if (err instanceof Error) {
@@ -306,6 +421,8 @@ export async function getManga(
     throw new Error('Unable to fetch Data! maybe invalid Url?');
   } finally {
     if (page && !page.isClosed()) {
+      // Drop in-flight route handlers before closing so they don't reject against a closed page
+      await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
       page.removeAllListeners();
       await page.close().catch(() => {});
     }
@@ -314,128 +431,98 @@ export async function getManga(
   async function getChapterList(
     page: Page,
     mangaId: string,
-    latestChapterId?: number
+    knownIds: number[] = []
   ): Promise<ComixChapter[]> {
-    return page.evaluate(
-      async ({ mangaId, latestChapterId }) => {
-        // Same selector used by the Comix extension.
-        const mainScript = document.querySelector<HTMLScriptElement>(
-          'script[type="module"][src*="/dist/main-"]'
-        );
+    // The harvester clicks the list's "next" control through this, so the click is a real
+    // (trusted) mouse event, like the extension's native tap. Patchright runs evaluate in an
+    // isolated world where page.exposeFunction bindings aren't visible, so the callback is passed
+    // in the argument with { exposeFunctions: true } instead.
+    const tap = async (x: number, y: number) => {
+      if (page.isClosed()) return;
+      await page.mouse.click(x, y, { delay: 40 + Math.floor(Math.random() * 60) });
+    };
 
-        const mainScriptUrl = mainScript?.src;
-
-        if (!mainScriptUrl) {
-          throw new Error('Could not find main bundle');
+    const harvest = page.evaluate(
+      async ({ script, mangaId, knownIds, tap }) => {
+        const w = window as any;
+        const titlePath = '/title/' + mangaId;
+        if (location.pathname !== titlePath && !location.pathname.startsWith(titlePath + '-')) {
+          return {
+            chapters: [],
+            complete: false,
+            error: 'Not on the title page: ' + location.pathname,
+          };
         }
 
-        console.log('[Comix] Main bundle:', mainScriptUrl);
+        w.__comixHarvestOptions = {
+          timeoutMs: 60000,
+          settleMs: 6000,
+          maxRounds: 1000,
+          stopAtIds: knownIds,
+        };
+        // Must throw when the tap can't be sent: the harvester then falls straight back to
+        // el.click() instead of waiting out two settle timeouts.
+        w.__comixNativeTap = (x: number, y: number) => {
+          if (typeof tap !== 'function') throw new Error('tap bridge unavailable');
+          Promise.resolve(tap(x, y)).catch(() => {});
+        };
 
-        // Fetch the main bundle.
-        const mainResponse = await fetch(mainScriptUrl);
-
-        if (!mainResponse.ok) {
-          throw new Error(
-            `Could not load main bundle: ${mainResponse.status} ${mainResponse.statusText}`
-          );
-        }
-
-        const mainJavaScript = await mainResponse.text();
-
-        // Same regex used by the extension.
-        const environmentFile = mainJavaScript.match(/from\s*["']\.\/(env-[^"']+\.js)["']/)?.[1];
-
-        if (!environmentFile) {
-          throw new Error('Could not find environment bundle');
-        }
-
-        const environmentUrl = new URL(environmentFile, mainScriptUrl).href;
-
-        console.log('[Comix] Environment bundle:', environmentUrl);
-
-        // Dynamically import the environment module.
-        const environment = await import(environmentUrl);
-
-        // Find the exported object containing chapters().
-        const mangaApi = Object.values(environment).find(
-          (value: unknown) =>
-            value &&
-            typeof value === 'object' &&
-            'chapters' in value &&
-            typeof (value as { chapters?: unknown }).chapters === 'function'
-        ) as
-          | {
-              chapters: (
-                mangaId: string,
-                options: {
-                  page: number;
-                  limit: number;
-                  order: {
-                    number: 'desc' | 'asc';
-                  };
-                }
-              ) => Promise<ChapterResponse>;
-            }
-          | undefined;
-
-        if (!mangaApi) {
-          throw new Error('Could not find manga API');
-        }
-
-        console.log('[Comix] Found manga API');
-
-        const items: ComixChapter[] = [];
-
-        let chapterPage = 1;
-
-        // The extension has a MAX_CHAPTER_PAGES limit.
-        const MAX_CHAPTER_PAGES = 100;
-
-        while (chapterPage <= MAX_CHAPTER_PAGES) {
-          console.log(`[Comix] Fetching chapter page ${chapterPage}`);
-
-          const response = await mangaApi.chapters(mangaId, {
-            page: chapterPage,
-            limit: 100,
-            order: {
-              number: 'desc',
-            },
-          });
-
-          const pageItems = response?.items;
-
-          if (!Array.isArray(pageItems) || pageItems.length === 0) {
-            break;
-          }
-
-          items.push(...pageItems);
-
-          // Stop once we've reached the chapter we already know about.
-          if (
-            latestChapterId != null &&
-            pageItems.some((item) => Number(item.id) === Number(latestChapterId))
-          ) {
-            break;
-          }
-
-          const meta = response.meta ?? response.pagination ?? {};
-
-          const lastPage = meta.lastPage ?? meta.last_page ?? chapterPage;
-
-          if (!(meta.hasNext || chapterPage < lastPage)) {
-            break;
-          }
-
-          chapterPage++;
-        }
-
-        return items;
+        // Inject the harvester without leaving a script element behind
+        (0, eval)(script);
+        return await w.__comixHarvestPromise;
       },
-      {
-        mangaId,
-        latestChapterId: latestChapterId ?? null,
-      }
+      { script: COMIX_HARVEST_CHAPTERS_JS, mangaId, knownIds, tap },
+      { exposeFunctions: true }
+    ) as Promise<HarvestResult>;
+
+    // The site serves 20 rows per page (the limit is signed, so it can't be raised) and paging is
+    // paced, so big lists take minutes. Fail instead of hanging if it never finishes.
+    let timer: NodeJS.Timeout | undefined;
+    const result = await Promise.race([
+      harvest,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Chapter harvest timed out after ${HARVEST_TIMEOUT_MS / 60000} min`)),
+          HARVEST_TIMEOUT_MS
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+    // If the timeout won, the page closes afterwards; don't leave this rejection unhandled
+    harvest.catch(() => {});
+
+    await job.log(
+      `[Comix] Harvested ${result.count ?? result.chapters?.length ?? 0} chapters in ${
+        result.rounds ?? 0
+      } rounds (complete: ${result.complete}, reported total: ${result.reportedTotal ?? 'n/a'})`
     );
+    if (result.diag?.length) {
+      await job.log(`[Comix] Harvest diag: ${JSON.stringify(result.diag)}`);
+    }
+
+    if (result.error) {
+      await job.log(`[Comix] ERROR: ${result.error}`);
+      throw new Error(result.error);
+    }
+
+    const chapters = result.chapters ?? [];
+    if (!chapters.length) {
+      throw new Error('No chapters found on the title page');
+    }
+    if (!result.complete && !result.stoppedAtKnown) {
+      throw new Error(
+        `Chapter list is incomplete (${chapters.length}/${result.reportedTotal ?? '?'})`
+      );
+    }
+
+    return chapters.map((ch) => ({
+      id: ch.id,
+      number: ch.number,
+      title: ch.name,
+      url: ch.url,
+      votes: ch.votes ?? 0,
+      group: ch.group ?? null,
+      isOfficial: false,
+    }));
   }
 
   function dedupeChapters(chapters: ComixChapter[], currentUrl: string): DedupeChapterResult {
@@ -456,10 +543,7 @@ export async function getManga(
         continue;
       }
 
-      const votes = Number(chapter.votes ?? 0);
-      const existingVotes = Number(existing.votes ?? 0);
-
-      if (votes > existingVotes) {
+      if (isBetterChapter(chapter, existing)) {
         bestByNumber.set(chapterNumber, chapter);
       }
     }
@@ -518,6 +602,7 @@ export async function getManga(
 
 interface ComixChapter {
   id: number | string;
+  group?: { id: number | null; name: string } | null;
   number?: number | string;
   title?: string;
   slug?: string;
@@ -528,21 +613,25 @@ interface ComixChapter {
   [key: string]: unknown;
 }
 
-interface ChapterResponse {
-  items?: ComixChapter[];
-  meta?: {
-    hasNext?: boolean;
-    lastPage?: number;
-    last_page?: number;
-    [key: string]: unknown;
-  };
-  pagination?: {
-    hasNext?: boolean;
-    lastPage?: number;
-    last_page?: number;
-    [key: string]: unknown;
-  };
-  [key: string]: unknown;
+interface HarvestedChapter {
+  id: number;
+  number: number;
+  url: string;
+  text?: string;
+  name?: string;
+  votes?: number;
+  group?: { id: number | null; name: string } | null;
+}
+
+interface HarvestResult {
+  chapters: HarvestedChapter[];
+  count?: number;
+  complete: boolean;
+  stoppedAtKnown?: boolean;
+  rounds?: number;
+  reportedTotal?: number | null;
+  diag?: unknown[];
+  error?: string;
 }
 
 interface DedupeChapterResult {

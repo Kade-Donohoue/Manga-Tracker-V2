@@ -104,6 +104,7 @@ addRouter.post('/checkStatus', zValidator('json', addStatusSchema), async (c) =>
       status: curStat.status,
       url: curStat.url,
       mangaId: curStat.mangaId,
+      error: curStat.error,
     });
   }
 

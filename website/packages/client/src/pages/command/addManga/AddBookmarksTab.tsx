@@ -8,6 +8,7 @@ import { dropdownOption } from '../../../types';
 import { customStyles } from '../../../styled/index';
 import { useUserCategories } from '../../../hooks/useUserCategories';
 import { fetchPath } from '../../../vars';
+import { isMangaUrl } from '../../../supportedSites';
 
 interface BookmarkNode {
   type: string;
@@ -127,15 +128,14 @@ export default function AddBookmarksTab() {
 
   function checkForMangaUrl(node: BookmarkNode) {
     return node.children?.some((child) => {
-      const url = (child.url || child.uri || '').toLowerCase();
-      return url.includes('manga') || url.includes('asura');
+      return isMangaUrl(child.url || child.uri || '');
     });
   }
 
   function pullUrlsFromFolder(node: BookmarkNode, urls: string[]) {
     node.children?.forEach((child) => {
       const url = (child.url || child.uri || '').toLowerCase();
-      if (url.includes('manga') || url.includes('asura')) urls.push(url);
+      if (isMangaUrl(url)) urls.push(url);
     });
   }
 

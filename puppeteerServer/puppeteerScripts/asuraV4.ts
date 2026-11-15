@@ -226,10 +226,10 @@ export async function getManga(
       } catch {}
     }
 
-    const overViewURL = await page.$eval('div > a.gap-3', (el: HTMLAnchorElement) => el.href);
-    if (!overViewURL) throw new Error('Manga: Unable to get base URL!');
+    // const overViewURL = await page.$eval('div > a.gap-3', (el: HTMLAnchorElement) => el.href); //No Longer Used?
+    // if (!overViewURL) throw new Error('Manga: Unable to get base URL!'); //No Longer Used?
 
-    job.log(logWithTimestamp(overViewURL));
+    // job.log(logWithTimestamp(overViewURL)); //No Longer Used?
     await job.updateProgress(35);
 
     job.log(logWithTimestamp('Data Retried! processing Data'));
@@ -239,7 +239,7 @@ export async function getManga(
       throw new Error('Manga: Issue fetching Chapters, no data was found!');
 
     if (config.debug.verboseLogging) {
-      console.log(overViewURL);
+      // console.log(overViewURL); //No Longer Used?
       console.log(chapterNumList, chapterTextData);
       console.log(title);
     }

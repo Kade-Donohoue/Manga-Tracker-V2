@@ -92,6 +92,37 @@ export async function getManga(
 
   const logWithTimestamp = createTimestampLogger();
 
+  // mangadot.net is behind Cloudflare, which rejects Node's fetch (403). Load the site in the
+  // browser once to pass the check, then make every API call from that page.
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+
+  /** GET from the page; resolves { ok, status, json } (json is null for a non-JSON body). */
+  const pageFetch = (path: string) =>
+    page.evaluate(async (path) => {
+      const res = await fetch(path, { headers: { accept: 'application/json' } });
+      const text = await res.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {}
+      return { ok: res.ok, status: res.status, json, text: res.ok ? '' : text.slice(0, 300) };
+    }, path);
+
+  /** Downloads an image through the page (same Cloudflare clearance). */
+  const pageFetchImage = async (path: string) => {
+    const base64 = await page.evaluate(async (path) => {
+      const res = await fetch(path);
+      if (!res.ok) throw new Error(`Image request failed: ${res.status}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(binary);
+    }, path);
+    return Buffer.from(base64, 'base64');
+  };
+
   try {
     job.log(logWithTimestamp('Pulling Chapter Data!'));
 
@@ -101,41 +132,53 @@ export async function getManga(
 
     job.log(logWithTimestamp(`Chapter ID: ${chapterId}`));
 
-    const chapterRequest = (await fetch(
-      `https://mangadot.net/api/${url.includes('user') ? 'uploads' : 'chapters'}/${chapterId}/images`
-    )) as any;
-    job.log(logWithTimestamp('Chapter Data Fetched!'));
+    // User uploads ("?source=user") live under /api/uploads, scanlator chapters under /api/chapters
+    const isUserUpload = new URL(url).searchParams.get('source') === 'user';
 
-    if (!chapterRequest.ok) {
-      console.error(`Failed to fetch chapter data for ${url}: ${chapterRequest.statusText}`);
-      console.error(`Response status: ${chapterRequest.status}`);
-      console.error(`Response body: ${await chapterRequest.text()}`);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await page
+      .waitForFunction(() => !/just a moment/i.test(document.title), null, { timeout: 20000 })
+      .catch(() => {
+        throw new Error('Manga: Blocked by Cloudflare, please try again later!');
+      });
+    job.log(logWithTimestamp('Site loaded'));
+
+    const chapterRequest = await pageFetch(
+      `/api/${isUserUpload ? 'uploads' : 'chapters'}/${chapterId}/images`
+    );
+    job.log(logWithTimestamp(`Chapter Data Fetched! (${chapterRequest.status})`));
+
+    if (!chapterRequest.ok || !chapterRequest.json) {
+      console.error(
+        `Failed to fetch chapter data for ${url}: ${chapterRequest.status} ${chapterRequest.text}`
+      );
       throw new Error('Manga: Unable to fetch Current Chapter!');
     }
-    const currChapData: ChapterResponse = await chapterRequest.json();
+    const currChapData: ChapterResponse = chapterRequest.json;
 
-    let mangaId = currChapData.manga?.id.toString();
+    let mangaId = currChapData.manga?.id?.toString();
+    if (!mangaId) throw new Error('Manga: Unable to get mangaId, ensure url is valid!');
 
     let language = currChapData.chapter?.language || 'en';
 
-    const mangaOverviewRequest = await fetch(`https://mangadot.net/api/manga/${mangaId}`);
-    if (!mangaOverviewRequest.ok) throw new Error('Manga: Unable to fetch Manga Overview!');
+    const mangaOverviewRequest = await pageFetch(`/api/manga/${mangaId}`);
+    if (!mangaOverviewRequest.ok || !mangaOverviewRequest.json)
+      throw new Error('Manga: Unable to fetch Manga Overview!');
 
-    const mangaOverviewData: MangaOverviewResponse = await mangaOverviewRequest.json();
+    const mangaOverviewData: MangaOverviewResponse = mangaOverviewRequest.json;
 
     job.log(logWithTimestamp(`Manga ID: ${mangaId}, Language: ${language}`));
 
-    if (!mangaId) throw new Error('Manga: Unable to get Mangadex mangaId ensure url is valid!');
-
-    const chapterListRequest = await fetch(
-      `https://mangadot.net/api/manga/${mangaId}/chapters/list?lang=${language}`
+    const chapterListRequest = await pageFetch(
+      `/api/manga/${mangaId}/chapters/list?lang=${encodeURIComponent(language)}`
     );
 
-    if (!chapterListRequest.ok) throw new Error('Manga: Unable to fetch chapter list!');
+    if (!chapterListRequest.ok || !Array.isArray(chapterListRequest.json))
+      throw new Error('Manga: Unable to fetch chapter list!');
 
     job.log(logWithTimestamp('Data fetched, Proccessing!'));
 
-    const chapterData: ChapterListItem[] = await chapterListRequest.json();
+    const chapterData: ChapterListItem[] = chapterListRequest.json;
 
     let title = mangaOverviewData.manga?.title;
     let author = mangaOverviewData.manga?.authors || job.data.author || 'Unknown Author';
@@ -150,7 +193,8 @@ export async function getManga(
 
     const { slugList, chapterTextList, currentIndex } = dedupeChapters(
       chapterData,
-      currChapData.chapter.id
+      currChapData.chapter.id,
+      isUserUpload
     );
 
     if (slugList.length == 0 || slugList.length != chapterTextList.length)
@@ -171,10 +215,11 @@ export async function getManga(
     if (icon || inputDate < oneMonthAgo) {
       job.log(logWithTimestamp('Fetching Image'));
 
-      const coverReq = await fetch(`https://mangadot.net${mangaOverviewData.manga?.photo}`);
-      if (config.debug.verboseLogging) console.log(currChapData.manga?.photo);
+      const photo = mangaOverviewData.manga?.photo || currChapData.manga?.photo;
+      if (config.debug.verboseLogging) console.log(photo);
+      if (!photo) throw new Error('Manga: Unable to get cover image!');
 
-      const iconBuffer = await coverReq.arrayBuffer();
+      const iconBuffer = await pageFetchImage(photo);
       let resizedImage = await sharp(iconBuffer).resize(480, 720).toBuffer();
 
       images.push({ image: resizedImage, index: 0 });
@@ -211,37 +256,44 @@ export async function getManga(
     }
     throw new Error('Unable to fetch Data! maybe invalid Url?');
   } finally {
-    // if (page && !page.isClosed()) {
-    //   page.removeAllListeners();
-    //   await page.close().catch(() => {});
-    // }
+    await page.close().catch(() => {});
   }
 
   function dedupeChapters(
     chapters: ChapterListItem[],
-    currentChapterId: number
+    currentChapterId: number,
+    currentIsUser: boolean
   ): {
     slugList: string[];
     chapterTextList: number[];
     currentIndex: number;
   } {
+    // Upload ids and chapter ids are separate sequences, so match on the source too
+    const isCurrent = (chapter: ChapterListItem) =>
+      chapter.id === currentChapterId && (chapter.source?.toLowerCase() === 'user') === currentIsUser;
+
     const deduped = new Map<string, ChapterListItem>();
 
     for (const chapter of chapters) {
       const key = `${chapter.volume_number ?? ''}:${chapter.chapter_number}`;
       const existing = deduped.get(key);
 
-      if (!existing || new Date(chapter.date_added) > new Date(existing.date_added)) {
+      // Keep the newest upload of each chapter, except always keep the one being read
+      if (
+        !existing ||
+        (!isCurrent(existing) &&
+          (isCurrent(chapter) || new Date(chapter.date_added) > new Date(existing.date_added)))
+      ) {
         deduped.set(key, chapter);
       }
     }
 
     const result = [...deduped.values()];
-    const currentIndex = result.findIndex((chapter) => chapter.id === currentChapterId);
+    const currentIndex = result.findIndex(isCurrent);
 
     return {
       slugList: result.map(
-        (chapter) => `${chapter.id}${chapter.source.toLowerCase() === 'user' ? '?source=user' : ''}`
+        (chapter) => `${chapter.id}${chapter.source?.toLowerCase() === 'user' ? '?source=user' : ''}`
       ),
       chapterTextList: result.map((chapter) => chapter.chapter_number),
       currentIndex,

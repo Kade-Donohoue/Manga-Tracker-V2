@@ -108,7 +108,9 @@ export async function addMangaBatch(
           priority: 1,
           removeOnComplete: config.queue.removeCompleted,
           removeOnFail: config.queue.removeFailed,
-          removeDependencyOnFailure: true,
+          // Keep failed children (and their error) visible to the parent, which reports them
+          // to the website (user.ts); removeDependencyOnFailure dropped them silently.
+          ignoreDependencyOnFailure: true,
           name: site.name,
           timeout: 30_000,
           attempts: 2,

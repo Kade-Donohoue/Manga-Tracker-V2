@@ -220,6 +220,7 @@ pullRouter.post('/isTracking', zValidator('json', isTrackingMangaSchema), async 
       currentIndex: userData.currentIndex,
       currentChap: userData.currentChap,
       slugList: mangaData.slugList,
+      chapterTextList: mangaData.chapterTextList,
     })
     .from(userData)
     .innerJoin(mangaData, eq(userData.mangaId, mangaData.mangaId))
@@ -230,6 +231,9 @@ pullRouter.post('/isTracking', zValidator('json', isTrackingMangaSchema), async 
     ? {
         ...trackedRaw,
         slugList: trackedRaw.slugList.split(',').map((slug) => slug.trim()),
+        // Chapter numbers, parallel to slugList: lets the extension match a chapter by number
+        // when the user reads a different group's upload than the one stored
+        chapterTextList: (trackedRaw.chapterTextList ?? '').split(',').map((text) => text.trim()),
       }
     : null;
 

@@ -15,8 +15,11 @@ export type Message =
           currentIndex: number;
           currentChap: string;
           slugList: string[];
+          chapterTextList?: string[];
         };
         newIndex: number;
+        /** Pending op to record the outcome on (see shared/pendingOps) */
+        opId?: string;
       };
     }
   | {
@@ -40,5 +43,14 @@ export type Message =
         totalPages: number;
         title?: string;
         userCat?: string;
+        /** Pending op to record the queued batch / rejection on */
+        opId?: string;
+      };
+    }
+  | {
+      type: 'CHECK_ADD_STATUS';
+      payload: {
+        batchId: string;
+        fetchIds: string[];
       };
     };

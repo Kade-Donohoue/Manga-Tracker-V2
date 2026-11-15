@@ -226,7 +226,16 @@ adminRouter.post('/userMangaFailed/:fetchId', async (c) => {
     userId: string;
   } = JSON.parse(userDataKV);
 
-  await c.env.KV.put(`fetchStatus:${fetchId}`, JSON.stringify({ ...fetchData, status: 'failed' }));
+  const body = await c.req.json().catch(() => ({}));
+  const reason = typeof body?.reason === 'string' ? body.reason.slice(0, 300) : undefined;
+
+  await c.env.KV.put(
+    `fetchStatus:${fetchId}`,
+    JSON.stringify({ ...fetchData, status: 'failed', error: reason }),
+    { expirationTtl: 3600 }
+  );
+
+  return c.json({ message: 'Success' }, 200);
 });
 
 adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c) => {

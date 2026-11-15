@@ -60,8 +60,8 @@ process.on('uncaughtException', (err) => {
 });
 
 process.on('unhandledRejection', (reason, promise) => {
+  // Log only: a stray rejection (e.g. a browser call racing a closed page) shouldn't take the server down
   console.error('Unhandled Rejection:', promise, 'reason:', reason);
-  shutdown().then(() => process.exit(1));
 });
 
 async function shutdown() {
