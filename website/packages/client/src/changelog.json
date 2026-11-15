@@ -1,5 +1,12 @@
 [
   {
+    "version": "v4.6.0",
+    "date": "2026-15-11",
+    "features": ["Extension: choose which finished chapters update your progress (any chapter, only later chapters, or only the next chapter).", "Extension: the tracker indicator shows a spinner while a manga is being added or your progress is saving, even after you move on to the next chapter.", "Extension: \"Not now\" and \"Don't ask again\" options when asked to track a manga."],
+    "fixes": ["Adding a manga no longer reports success before the server has finished fetching it.", "Failed adds now show why they failed instead of staying on processing.", "MangaFire chapters from other translation groups are now recognized.", "Comix now reliably detects when you reach the end of a chapter.", "Fixed adding manga from MangaDot.", "Fixed MangaDex chapter detection in the extension.", "Fixed missing Comix cover images."],
+    "improvements": ["Comix chapter lists are more complete, preferring official uploads.", "Resolved edge case where a single failed fetch no longer takes down the scraping server.", "Extension notifications when a manga is added, progress is saved, or something fails.", "MangaDot now appears in the supported sites list, and Comix and MangaDot bookmarks can be imported."]
+  },
+  {
     "version": "v4.5.0",
     "date": "2026-18-09",
     "features": ["Manga.net Support!", "Cross-site manga linking support!", "Major extension update for tracking and automatic updates."],

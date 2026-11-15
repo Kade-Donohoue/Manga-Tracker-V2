@@ -1,6 +1,7 @@
 import { logger } from '../shared/logger';
 import type { Message } from '../shared/messaging';
 import { authClient } from '../auth/auth-client';
+import { updateOp } from '../shared/pendingOps';
 
 const BACKEND_URL = process.env.PLASMO_PUBLIC_BACKEND_URL ?? 'https://manga.kdonohoue.com';
 
@@ -56,30 +57,6 @@ async function checkAddStatus(batchId: string, fetchIds: string[]) {
   return sendPost('/api/data/add/checkStatus', { batchId, fetchIds });
 }
 
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForAddStatus(batchId: string, fetchIds: string[]) {
-  const maxAttempts = 20;
-  const intervalMs = 1000;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const result = await checkAddStatus(batchId, fetchIds);
-    if (!result.ok) {
-      throw new Error(result.data?.message || `Status request failed: ${result.status}`);
-    }
-
-    const status = result.data?.status;
-    if (Array.isArray(status) && status.every((item: any) => item.status !== 'processing')) {
-      return status;
-    }
-
-    await delay(intervalMs);
-  }
-
-  return null;
-}
 
 chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
   const handle = async () => {
@@ -97,20 +74,23 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
       }
 
       // msg.mangaData =  {mangaId: string, currentIndex: number, currentChap:string, slugList: string[]}
+      // The outcome is also written to the pending op, since the page that asked may have
+      // navigated away (e.g. to the next chapter) before this finishes.
       if (msg.type === 'CHAPTER_REACHED') {
+        const { opId } = msg.payload;
         const response = await sendPost('/api/data/update/updateCurrentIndex', {
           mangaId: msg.payload.mangaData.mangaId,
           newIndex: msg.payload.newIndex,
         });
 
         if (!response.ok || response.data?.message !== 'Success') {
-          sendResponse({
-            success: false,
-            error: response.data?.message || `HTTP ${response.status}`,
-          });
+          const error = response.data?.message || response.data?.error || `HTTP ${response.status}`;
+          if (opId) await updateOp(opId, { status: 'failed', error, finishedAt: Date.now() });
+          sendResponse({ success: false, error });
           return;
         }
 
+        if (opId) await updateOp(opId, { status: 'saved', finishedAt: Date.now() });
         sendResponse({ success: true, message: response.data?.message });
         return;
       }
@@ -141,37 +121,65 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         return;
       }
 
+      // Queues the add and answers right away with the fetch ids. Fetching a manga can take
+      // minutes (long chapter lists), so the content script polls CHECK_ADD_STATUS for the
+      // outcome; short messages also keep this service worker alive, where one long wait wouldn't.
       if (msg.type === 'ADD_TRACKING') {
+        const { opId } = msg.payload;
         const userCat = msg.payload.userCat ?? 'reading';
         const addResponse = await addManga(msg.payload.url, userCat);
 
         if (!addResponse.ok) {
-          sendResponse({
-            success: false,
-            error: addResponse.data?.message || `HTTP ${addResponse.status}`,
-          });
+          const error = addResponse.data?.message || `HTTP ${addResponse.status}`;
+          if (opId) await updateOp(opId, { status: 'failed', error, finishedAt: Date.now() });
+          sendResponse({ success: false, error });
           return;
         }
 
-        const batchId = addResponse.data?.batchId;
-        const fetchIds = Array.isArray(addResponse.data?.enqueued)
+        const batchId: string | undefined = addResponse.data?.batchId;
+        const fetchIds: string[] = Array.isArray(addResponse.data?.enqueued)
           ? addResponse.data.enqueued.map((item: any) => item.fetchId)
           : [];
+        // The puppeteer server reports refused URLs as `rejected` (with a reason)
+        const rejected: { url: string; reason: string }[] = addResponse.data?.rejected ?? [];
 
-        const status =
-          batchId && fetchIds.length > 0 ? await waitForAddStatus(batchId, fetchIds) : null;
+        if (!batchId || batchId === '-1' || fetchIds.length === 0) {
+          const error = rejected[0]?.reason || 'the server did not accept this manga';
+          if (opId) await updateOp(opId, { status: 'failed', error, finishedAt: Date.now() });
+          sendResponse({ success: false, error });
+          return;
+        }
 
-        sendResponse({
-          success: true,
-          batchId,
-          fetchIds,
-          status,
-          errors: addResponse.data?.errors ?? [],
-        });
+        // Pages waiting on this add (including ones loaded after it started) poll with these
+        if (opId) await updateOp(opId, { batchId, fetchIds });
+        sendResponse({ success: true, batchId, fetchIds });
+        return;
+      }
+
+      // statuses: 'processing' until the fetch finishes, then 'Success' or 'failed';
+      // 'unknown' when the status record is missing or expired
+      if (msg.type === 'CHECK_ADD_STATUS') {
+        const result = await checkAddStatus(msg.payload.batchId, msg.payload.fetchIds);
+        if (!result.ok) {
+          sendResponse({
+            ok: false,
+            error: result.data?.message || `Status request failed: ${result.status}`,
+          });
+          return;
+        }
+        sendResponse({ ok: true, status: result.data?.status ?? [] });
         return;
       }
     } catch (error) {
       console.error(error);
+      const opId = (msg as any)?.payload?.opId;
+      if (opId && (msg.type === 'ADD_TRACKING' || msg.type === 'CHAPTER_REACHED')) {
+        await updateOp(opId, {
+          status: 'failed',
+          error: "couldn't reach the tracking server",
+          finishedAt: Date.now(),
+        }).catch(() => {});
+      }
       sendResponse({ success: false, error: String(error) });
     }
   };

@@ -13,13 +13,21 @@ export const userQueue = new Queue('user-bulk', {
   },
 });
 
-async function notifyMangaFailed(fetchId: string) {
+/** Child job keys look like "bull:<queue>:<id>"; the website's fetch ids are the plain id. */
+const fetchIdOf = (jobKey: string) => jobKey.split(':').at(-1)!;
+
+/** User-facing reason: site scripts prefix intended messages with "Manga: ". */
+const failureReason = (message: string | undefined) =>
+  (message || 'Unknown error').replace(/^Error:\s*/, '').replace(/^Manga:\s*/, '').trim();
+
+async function notifyMangaFailed(fetchId: string, reason: string) {
   return fetch(`${config.serverCom.serverUrl}/api/serverReq/data/userMangaFailed/${fetchId}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'x-api-key': config.serverCom.apiKey,
     },
+    body: JSON.stringify({ reason }),
   });
 }
 
@@ -30,9 +38,15 @@ new Worker(
 
     await log(`Started parent job ${job.id}`);
 
-    const childrenResults = (await job.getChildrenValues()) as Record<string, fetchData | Error>;
+    // Completed children only; failed ones are kept separately (ignoreDependencyOnFailure)
+    const childrenResults = (await job.getChildrenValues()) as Record<string, fetchData>;
+    const childFailures = await job.getIgnoredChildrenFailures();
 
-    await log(`Received ${Object.keys(childrenResults).length} child results`);
+    await log(
+      `Received ${Object.keys(childrenResults).length} child results, ${
+        Object.keys(childFailures).length
+      } failures`
+    );
 
     type PendingSave = {
       fetchId: string;
@@ -43,25 +57,21 @@ new Worker(
     const pendingSaves: PendingSave[] = [];
     const failureRequests: Promise<Response>[] = [];
 
+    for (const [childJobKey, failedReason] of Object.entries(childFailures)) {
+      await log(`Child job ${childJobKey} failed: ${failedReason}`);
+      console.error(`[user-bulk] Child job ${childJobKey} failed:`, failedReason);
+      failureRequests.push(notifyMangaFailed(fetchIdOf(childJobKey), failureReason(failedReason)));
+    }
+
     for (const [childJobId, value] of Object.entries(childrenResults)) {
       await log(`Processing child job ${childJobId}`);
-
-      if (value instanceof Error) {
-        await log(`Child job ${childJobId} failed: ${value.message}`);
-
-        console.error(`[user-bulk] Child job ${childJobId} failed:`, value);
-
-        failureRequests.push(notifyMangaFailed(childJobId));
-
-        continue;
-      }
 
       const { images, ...rest } = value;
 
       await log(`Child job ${childJobId} succeeded with ${images.length} images`);
 
       pendingSaves.push({
-        fetchId: childJobId.split(':').at(-1)!,
+        fetchId: fetchIdOf(childJobId),
         data: rest,
         images,
       });
@@ -132,7 +142,9 @@ new Worker(
           }`
         );
 
-        failureRequests.push(notifyMangaFailed(manga.fetchId));
+        failureRequests.push(
+          notifyMangaFailed(manga.fetchId, "the manga was fetched but couldn't be saved")
+        );
 
         continue;
       }

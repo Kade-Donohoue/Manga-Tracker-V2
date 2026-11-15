@@ -239,7 +239,15 @@ export async function getManga(
       console.log(chapterData);
     }
 
-    const currIndex = chapterData.slugList.indexOf(url.split('/').at(-1) || '-1');
+    // Each translation group's upload of a chapter has its own id, and only one per chapter number
+    // is kept, so fall back to matching the chapter number when this upload wasn't the one kept
+    const currentId = url.split('/').at(-1) || '-1';
+    let currIndex = chapterData.slugList.indexOf(currentId);
+    const currentNumber = chapterData.numberById.get(currentId);
+    if (currIndex === -1 && currentNumber !== undefined) {
+      currIndex = chapterData.chapterTextList.indexOf(currentNumber.toString());
+      job.log(logWithTimestamp(`Matched chapter ${currentId} by number ${currentNumber}`));
+    }
 
     if (currIndex == -1 && !ignoreIndex) {
       throw new Error('Manga: Unable to find current chapter. Please retry or contact Admin!');
@@ -281,7 +289,7 @@ export async function getManga(
 async function getChapterList(
   siteMangaId: string,
   job: Job
-): Promise<{ slugList: string[]; chapterTextList: string[] }> {
+): Promise<{ slugList: string[]; chapterTextList: string[]; numberById: Map<string, number> }> {
   const logWithTimestamp = createTimestampLogger();
 
   const chapterList: Chapter[] = [];
@@ -318,7 +326,10 @@ async function getChapterList(
     throw new Error('Unable to fetch chapter list!');
   }
 
-  return dedupeChaptersByNumber(chapterList);
+  return {
+    ...dedupeChaptersByNumber(chapterList),
+    numberById: new Map(chapterList.map((c) => [c.id.toString(), c.number])),
+  };
 }
 
 // Dedupe chapters by number, keeping the latest createdAt for each chapter number

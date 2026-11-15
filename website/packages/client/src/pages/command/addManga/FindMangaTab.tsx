@@ -1,16 +1,9 @@
 import React from 'react';
 import { Box, Button, Typography } from '@mui/material';
+import { supportedSites } from '../../../supportedSites';
 
 export default function FindMangaTab() {
-  const mangaSites = [
-    { name: 'Manganato', url: 'https://www.manganato.gg/' },
-    { name: 'Asura Scans', url: 'https://asuracomic.net/' },
-    { name: 'MangaFire', url: 'https://mangafire.to/home' },
-    { name: 'Mangadex', url: 'https://mangadex.org/' },
-    { name: 'Comix', url: 'https://comix.to/home' },
-    // { name: 'MangaPark', url: 'https://mangapark.org/' },
-    // { name: 'Bato', url: 'https://bato.to/' },
-  ];
+  const mangaSites = supportedSites;
 
   return (
     <Box sx={{ p: 2 }}>

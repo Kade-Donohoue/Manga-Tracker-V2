@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useNavigate } from 'react-router';
+import { supportedSites } from '../supportedSites';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -83,15 +84,7 @@ export default function Home() {
             gap: 16,
           }}
         >
-          {[
-            { name: 'Manganato', url: 'https://www.manganato.gg/' },
-            { name: 'Asura Scans', url: 'https://asuracomic.net/' },
-            { name: 'MangaFire', url: 'https://mangafire.to/home' },
-            { name: 'Mangadex', url: 'https://mangadex.org/' },
-            { name: 'Comix', url: 'https://comix.to/home' },
-            // { name: 'MangaPark', url: 'https://mangapark.org/' },
-            // { name: 'Bato', url: 'https://bato.to/' },
-          ].map(({ name, url }) => (
+          {supportedSites.map(({ name, url }) => (
             <a
               key={name}
               href={url}

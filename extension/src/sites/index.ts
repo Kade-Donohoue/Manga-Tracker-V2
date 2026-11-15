@@ -4,6 +4,7 @@ import { comixAdapter } from './comix';
 import { mangadexAdapter } from './mangadex';
 import { mangafireAdapter } from './mangafire';
 import { manganatoAdapter } from './manganato';
+import { mangadotnetAdapter } from './mangadotnet';
 
 const adapters: SiteAdapter[] = [
   mangadexAdapter,
@@ -11,10 +12,10 @@ const adapters: SiteAdapter[] = [
   asuraAdapter,
   comixAdapter,
   manganatoAdapter,
+  mangadotnetAdapter,
 ];
 
 export function getAdapter(): SiteAdapter | null {
   const url = new URL(location.href);
-  console.log('getAdapter: current URL:', url.href);
   return adapters.find((a) => a.matches(url)) ?? null;
 }

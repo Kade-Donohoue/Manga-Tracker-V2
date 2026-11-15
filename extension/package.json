@@ -1,7 +1,7 @@
 {
   "name": "manga-tracker-extension",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "plasmo dev",
@@ -17,7 +17,9 @@
     "build:all": "pnpm clean:build && pnpm build:chrome && pnpm build:firefox",
     "build:staging": "pnpm clean:build && pnpm build:chrome:staging",
     "build:all:staging": "pnpm clean:build && pnpm build:chrome:staging && pnpm build:firefox:staging",
-    "package:all": "pnpm package:chrome && pnpm package:firefox"
+    "package:all": "pnpm package:chrome && pnpm package:firefox",
+    "test:sites": "node tests/sites/run.cjs",
+    "test:sites:server": "node tests/sites/run.cjs --server"
   },
   "manifest": {
     "name": "Tomari, Manga Tracker",
