@@ -154,6 +154,9 @@ export const updateData = z.array(
     specialFetchData: z.any().nullable(),
     sourceId: z.string().min(1),
     source: z.string().min(1),
+    /** Only re-scraped alongside the cover; '' means "keep what's stored". */
+    author: z.string().optional().default(''),
+    description: z.string().optional().default(''),
   })
 );
 

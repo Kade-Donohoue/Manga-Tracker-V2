@@ -1,4 +1,4 @@
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -181,8 +181,9 @@ export async function getManga(
     const chapterData: ChapterListItem[] = chapterListRequest.json;
 
     let title = mangaOverviewData.manga?.title;
-    let author = mangaOverviewData.manga?.authors || job.data.author || 'Unknown Author';
-    let description = mangaOverviewData.manga?.description || job.data.description || '';
+    // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
+    let author = '';
+    let description = '';
 
     if (language !== 'en') {
       job.log(logWithTimestamp('Not English Appending language'));
@@ -213,6 +214,8 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
+      author = mangaOverviewData.manga?.authors || '';
+      description = mangaOverviewData.manga?.description || '';
       job.log(logWithTimestamp('Fetching Image'));
 
       const photo = mangaOverviewData.manga?.photo || currChapData.manga?.photo;
@@ -242,8 +245,8 @@ export async function getManga(
       images: images,
       specialFetchData: mangaId + `(${language})`,
       sourceId: mangaId + `(${language})`,
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'mangaDotNet',
     };
   } catch (err) {

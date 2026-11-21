@@ -1,4 +1,4 @@
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -206,25 +206,9 @@ export async function getManga(
 
     const title = await page.evaluate(() => document.title.split('|')[0].trim());
 
-    let author = job.data.author || 'Unknown Author';
-    let description = job.data.description || 'No description available';
-
-    if (!author) {
-      try {
-        author = await page.$eval(
-          'div.mt-3:nth-child(7) > div:nth-child(3) > div:nth-child(1) > span:nth-child(2)',
-          (el) => el.innerHTML
-        );
-      } catch {}
-    }
-
-    if (!description) {
-      try {
-        description = await page.$eval('div.text-xs:nth-child(4) > p:nth-child(1)', (el) =>
-          el.innerHTML.replace(/<br\s*\/?>/gi, '\n').trim()
-        );
-      } catch {}
-    }
+    // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
+    let author = '';
+    let description = '';
 
     // const overViewURL = await page.$eval('div > a.gap-3', (el: HTMLAnchorElement) => el.href); //No Longer Used?
     // if (!overViewURL) throw new Error('Manga: Unable to get base URL!'); //No Longer Used?
@@ -257,6 +241,16 @@ export async function getManga(
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
       job.log(logWithTimestamp('Starting Icon Fetch'));
+
+      // Still on the overview page: author links to /browse?author=..., full synopsis is #description-text
+      ({ author, description } = await page.evaluate(() => ({
+        author: Array.from(document.querySelectorAll('a[href^="/browse?author="]'))
+          .map((a) => (a.textContent ?? '').trim())
+          .filter(Boolean)
+          .filter((name, i, all) => all.indexOf(name) === i)
+          .join(', '),
+        description: (document.querySelector('#description-text') as HTMLElement | null)?.innerHTML ?? '',
+      })));
 
       const photo = await page.$eval(
         '#desktop-cover-container img',
@@ -298,8 +292,8 @@ export async function getManga(
       images: images,
       specialFetchData: 'Pain Site',
       sourceId: sourceId,
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'asura',
     };
   } catch (err) {

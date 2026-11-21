@@ -361,6 +361,9 @@ new Worker(
           mangaId,
           oldSlugList,
           newChapterCount,
+          // Author/description are only re-scraped alongside the cover, so a fetched cover
+          // is reason enough to send this manga even without new chapters.
+          coverFetched: (images?.length ?? 0) > 0,
         };
       }
     );
@@ -371,7 +374,8 @@ new Worker(
     }));
 
     const updatesWithNewChapters = updateData.filter(
-      (d) => force || config.updateSettings.forceUpdateManga || d.newChapterCount > 0
+      (d) =>
+        force || config.updateSettings.forceUpdateManga || d.newChapterCount > 0 || d.coverFetched
     );
 
     await log(`Processed results: ${updatesWithNewChapters.length} manga need database updates`);

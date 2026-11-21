@@ -244,6 +244,17 @@ adminRouter.post('/userMangaFailed/:fetchId', async (c) => {
   return c.json({ message: 'Success' }, 200);
 });
 
+/**
+ * Upsert SET expression: take the incoming value unless it's blank or one of the placeholder
+ * defaults, in which case keep the stored one.
+ */
+function keepUnlessPlaceholder(column: AnySQLiteColumn, name: 'author' | 'description') {
+  const incoming = sql.raw(`excluded.${name}`);
+  return sql`CASE WHEN TRIM(COALESCE(${incoming}, '')) = ''
+    OR LOWER(TRIM(${incoming})) IN ('unknown', 'unknown author', 'no description available')
+    THEN ${column} ELSE ${incoming} END`;
+}
+
 adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c) => {
   const db = createDb(c.env);
   const { newData, updateStaticValues } = c.req.valid('json');
@@ -266,6 +277,8 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           specialFetchData: m.specialFetchData,
           updateTime: new Date().toISOString(),
           sourceId: m.sourceId,
+          author: m.author,
+          description: m.description,
         }))
       )
       .onConflictDoUpdate({
@@ -278,6 +291,10 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           latestChapterText: sql`excluded.latestChapterText`,
           specialFetchData: sql`excluded.specialFetchData`,
           updateTime: sql`CURRENT_TIMESTAMP`,
+          // Scrapers only send fresh values when they fetched the cover; never overwrite stored
+          // text with a blank or placeholder.
+          author: keepUnlessPlaceholder(mangaData.author, 'author'),
+          description: keepUnlessPlaceholder(mangaData.description, 'description'),
           ...(updateStaticValues && {
             source: sql`excluded.source`,
             sourceId: sql`excluded.sourceId`,
@@ -285,21 +302,25 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
         },
       });
 
-    await db
-      .insert(mangaStats)
-      .values(
-        batch.map((m) => ({
-          type: 'chapCount' as const,
-          value: m.newChapterCount,
-          mangaId: m.mangaId,
-        }))
-      )
-      .onConflictDoUpdate({
-        target: [mangaStats.id], // requires unique index
-        set: {
-          value: sql`excluded.value`,
-        },
-      });
+    // Cover-only refreshes have no new chapters; skip their 0-value stat rows
+    const statRows = batch.filter((m) => m.newChapterCount > 0);
+    if (statRows.length > 0) {
+      await db
+        .insert(mangaStats)
+        .values(
+          statRows.map((m) => ({
+            type: 'chapCount' as const,
+            value: m.newChapterCount,
+            mangaId: m.mangaId,
+          }))
+        )
+        .onConflictDoUpdate({
+          target: [mangaStats.id], // requires unique index
+          set: {
+            value: sql`excluded.value`,
+          },
+        });
+    }
   }
 
   return c.json({ success: true, updated: newData.length });
@@ -367,6 +388,8 @@ const adminMangaFields = {
   source: mangaData.source,
   sourceId: mangaData.sourceId,
   updateTime: mangaData.updateTime,
+  author: mangaData.author,
+  description: mangaData.description,
 };
 
 function toAdminManga(row: { slugList: string } & Record<string, unknown>) {
@@ -451,6 +474,62 @@ adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async 
     });
   } catch (err) {
     console.error('refetchManga: puppeteer server unreachable', err);
+    return c.json({ message: 'The scraping server is unreachable' }, 502);
+  }
+
+  const body: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
+  }
+
+  return c.json({ jobId: body.jobId, site: body.site, url });
+});
+
+/**
+ * Re-scrape a manga from its current URL with the cover fetch forced on. Scrapers only read
+ * author/description when they fetch the cover, so this refreshes both along with the cover.
+ */
+adminRouter.post('/refreshMangaCover/:mangaId', async (c) => {
+  const db = createDb(c.env);
+  const mangaId = c.req.param('mangaId');
+
+  const manga = await db
+    .select({
+      mangaName: mangaData.mangaName,
+      urlBase: mangaData.urlBase,
+      slugList: mangaData.slugList,
+      specialFetchData: mangaData.specialFetchData,
+    })
+    .from(mangaData)
+    .where(eq(mangaData.mangaId, mangaId))
+    .get();
+  if (!manga) return c.json({ message: 'Manga not found' }, 404);
+
+  // Latest chapter: sites sometimes drop old chapters, rarely the newest
+  const latestSlug = manga.slugList
+    .split(',')
+    .map((slug) => slug.trim())
+    .filter(Boolean)
+    .at(-1);
+  if (!latestSlug) return c.json({ message: 'This manga has no chapters to fetch from' }, 400);
+  const url = `${manga.urlBase}${latestSlug}`;
+
+  let resp: Response;
+  try {
+    resp = await fetch(`${c.env.PUPPETEER_SERVER}/refetchManga`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pass: c.env.SERVER_PASSWORD,
+        mangaId,
+        url,
+        mangaName: manga.mangaName,
+        oldSlugList: manga.slugList,
+        specialFetchData: manga.specialFetchData,
+      }),
+    });
+  } catch (err) {
+    console.error('refreshMangaCover: puppeteer server unreachable', err);
     return c.json({ message: 'The scraping server is unreachable' }, 502);
   }
 

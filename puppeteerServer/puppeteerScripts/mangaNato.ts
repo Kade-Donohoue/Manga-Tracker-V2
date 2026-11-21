@@ -1,5 +1,5 @@
 import config from '../config.json';
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -164,8 +164,9 @@ export async function getManga(
     const mangaName = titleSelect?.title || 'Unknown Title';
     const overviewUrl = titleSelect?.overviewUrl;
 
-    let author = job.data.author || '';
-    let description = job.data.description || '';
+    // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
+    let author = '';
+    let description = '';
 
     const chapApiUrl = overviewUrl.replace('/manga/', '/api/manga/') + '/chapters?limit=-1';
     const chapterResponse = await fetch(chapApiUrl);
@@ -216,6 +217,23 @@ export async function getManga(
       });
 
       job.log(logWithTimestamp('Overview page loaded'));
+
+      ({ author, description } = await page.evaluate(() => {
+        // <div><p>Author(s):</p> Name <p></p></div> inside .info-wrap; names may also be links
+        const label = Array.from(document.querySelectorAll('.info-wrap p')).find((p) =>
+          /^Author\(s\):?$/i.test((p.textContent ?? '').trim())
+        );
+        const authorText = (label?.parentElement?.textContent ?? '')
+          .replace(/Author\(s\):?/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        // #contentBox starts with an <h2>"... summary:"</h2> heading; drop it
+        const box = document.querySelector('#contentBox')?.cloneNode(true) as HTMLElement | undefined;
+        box?.querySelector('h2')?.remove();
+
+        return { author: authorText, description: box?.innerHTML ?? '' };
+      }));
       await job.updateProgress(50);
 
       const photoElement = await page.waitForSelector(
@@ -280,8 +298,8 @@ export async function getManga(
       images: images,
       specialFetchData: null,
       sourceId: overviewUrl.split('/').at(-1) || 'Unknown',
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'manganato',
     };
   } catch (err) {

@@ -1,4 +1,4 @@
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -131,7 +131,7 @@ export async function getManga(
       fetch(
         `https://api.mangadex.org/manga/${mangaId}/feed?translatedLanguage[]=${language}&limit=500&order[chapter]=asc`
       ),
-      fetch(`https://api.mangadex.org/manga/${mangaId}`),
+      fetch(`https://api.mangadex.org/manga/${mangaId}?includes[]=author`),
     ]);
 
     if (!feedRequest.ok) throw new Error('Manga: Unable to fetch manga list!');
@@ -143,8 +143,9 @@ export async function getManga(
     const overViewData: overViewData = await mangaRequest.json();
 
     let title = getEnglishTitle(overViewData.data);
-    let author = job.data.author || '';
-    let description = job.data.description || '';
+    // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
+    let author = '';
+    let description = '';
 
     if (language !== 'en') {
       job.log(logWithTimestamp('Not English Appending language'));
@@ -184,6 +185,14 @@ export async function getManga(
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
       job.log(logWithTimestamp('Fetching Image'));
+
+      const attrs = overViewData.data.attributes;
+      description = attrs.description?.en || Object.values(attrs.description ?? {})[0] || '';
+      author = overViewData.data.relationships
+        .filter((rel) => rel.type === 'author')
+        .map((rel) => (rel.attributes as { name?: string } | undefined)?.name)
+        .filter(Boolean)
+        .join(', ');
 
       let coverID =
         overViewData.data.relationships.find((relation) => relation.type === 'cover_art')?.id || '';
@@ -233,8 +242,8 @@ export async function getManga(
       images: images,
       specialFetchData: mangaId + `(${language})`,
       sourceId: mangaId + `(${language})`,
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'mangadex',
     };
   } catch (err) {

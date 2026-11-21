@@ -27,7 +27,14 @@ export interface AdminManga {
   source: string;
   sourceId: string | null;
   updateTime: string;
+  author: string;
+  description: string;
 }
+
+/** Column defaults that mean "not scraped yet". */
+const isPlaceholder = (value: string | null | undefined) =>
+  !value?.trim() ||
+  ['unknown', 'unknown author', 'no description available'].includes(value.trim().toLowerCase());
 
 type RefetchState =
   | { phase: 'idle' }
@@ -47,7 +54,9 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const body = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    throw new Error((body as any)?.message || (body as any)?.error || `Request failed (${resp.status})`);
+    throw new Error(
+      (body as any)?.message || (body as any)?.error || `Request failed (${resp.status})`
+    );
   }
   return body as T;
 }
@@ -143,7 +152,16 @@ export default function MangaCorrection({
           phase: 'done',
           message:
             `Refetched${updated ? `: ${updated.chapterCount} chapters, now fetched from ${updated.firstChapterUrl}` : ''}. ` +
-            (failedImages ? `Cover upload failed (${failedImages}).` : images ? 'Cover updated.' : 'No cover was returned.'),
+            (failedImages
+              ? `Cover upload failed (${failedImages}).`
+              : images
+                ? 'Cover updated.'
+                : 'No cover was returned.') +
+            (updated
+              ? ` Author: ${isPlaceholder(updated.author) ? 'not found' : updated.author}; description: ${
+                  isPlaceholder(updated.description) ? 'not found' : 'saved'
+                }.`
+              : ''),
         });
         return;
       }
@@ -164,23 +182,33 @@ export default function MangaCorrection({
     }
   };
 
-  const startRefetch = async () => {
+  /** 'url': full refetch from the URL field. 'cover': refresh cover + author/description in place. */
+  const startRefetch = async (mode: 'url' | 'cover') => {
     if (!selected) return;
     const token = ++pollToken.current;
     setRefetch({ phase: 'queuing' });
     try {
-      const { jobId, url: fetchUrl, site } = await api<{ jobId: string; url: string; site: string }>(
-        '/refetchManga',
-        {
-          method: 'POST',
-          body: JSON.stringify({ mangaId: selected.mangaId, url: url.trim() }),
-        }
+      const {
+        jobId,
+        url: fetchUrl,
+        site,
+      } = await api<{ jobId: string; url: string; site: string }>(
+        mode === 'cover'
+          ? `/refreshMangaCover/${encodeURIComponent(selected.mangaId)}`
+          : '/refetchManga',
+        mode === 'cover'
+          ? { method: 'POST' }
+          : {
+              method: 'POST',
+              body: JSON.stringify({ mangaId: selected.mangaId, url: url.trim() }),
+            }
       );
       if (pollToken.current !== token) return;
       setRefetch({ phase: 'running', jobId, url: fetchUrl, site });
       pollStatus(jobId, token);
     } catch (err) {
-      if (pollToken.current === token) setRefetch({ phase: 'failed', message: (err as Error).message });
+      if (pollToken.current === token)
+        setRefetch({ phase: 'failed', message: (err as Error).message });
     }
   };
 
@@ -190,11 +218,11 @@ export default function MangaCorrection({
   return (
     <Card ref={cardRef}>
       <CardContent>
-        <Typography variant="h6">Correct Manga Data</Typography>
+        <Typography variant="h6">Manga Tools</Typography>
         <Typography variant="body2" color="text.secondary">
-          When a site changes a manga's link: paste any working chapter URL and refetch. The chapter
-          list, URL, source id and cover are all fetched again from it. Nothing is saved unless the
-          refetch succeeds.
+          Find a manga, then either refresh its cover, author and description from its current link,
+          or, if a site changed the manga's link, paste any working chapter URL and refetch
+          everything from it. Nothing is saved unless the fetch succeeds.
         </Typography>
         <Divider sx={{ my: 2 }} />
 
@@ -207,7 +235,11 @@ export default function MangaCorrection({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <Button type="submit" variant="outlined" disabled={searching || query.trim().length < 2}>
+            <Button
+              type="submit"
+              variant="outlined"
+              disabled={searching || query.trim().length < 2}
+            >
               {searching ? 'Searching…' : 'Search'}
             </Button>
           </Stack>
@@ -246,7 +278,59 @@ export default function MangaCorrection({
               {selected.updateTime}
             </Typography>
 
-            <Stack spacing={1.5} sx={{ mt: 2 }}>
+            <Box
+              sx={{
+                mt: 1.5,
+                p: 1.5,
+                border: 1,
+                borderColor: 'divider',
+                borderRadius: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0.75,
+              }}
+            >
+              <Typography variant="body2">
+                <Box component="span" sx={{ color: 'text.secondary' }}>
+                  Author:{' '}
+                </Box>
+                {isPlaceholder(selected.author) ? <em>not set</em> : selected.author}
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{
+                  display: '-webkit-box',
+                  WebkitLineClamp: 3,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                  whiteSpace: 'pre-line',
+                }}
+              >
+                <Box component="span" sx={{ color: 'text.secondary' }}>
+                  Description:{' '}
+                </Box>
+                {isPlaceholder(selected.description) ? <em>not set</em> : selected.description}
+              </Typography>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => startRefetch('cover')}
+                  disabled={busy}
+                >
+                  Refresh cover &amp; details
+                </Button>
+                <Typography variant="caption" color="text.secondary">
+                  Re-scrapes from the current link; also picks up new chapters.
+                </Typography>
+              </Stack>
+            </Box>
+
+            <Typography variant="subtitle2" sx={{ mt: 2.5 }}>
+              Refetch from a different link
+            </Typography>
+
+            <Stack spacing={1.5} sx={{ mt: 1 }}>
               <TextField
                 size="small"
                 label="Chapter URL"
@@ -271,8 +355,12 @@ export default function MangaCorrection({
             </Stack>
 
             <Stack direction="row" spacing={1} sx={{ mt: 2, alignItems: 'center' }}>
-              <Button variant="contained" onClick={startRefetch} disabled={busy || !validUrl}>
-                Refetch
+              <Button
+                variant="contained"
+                onClick={() => startRefetch('url')}
+                disabled={busy || !validUrl}
+              >
+                Refetch from URL
               </Button>
               <Button
                 onClick={() => setUrl(selected.firstChapterUrl)}

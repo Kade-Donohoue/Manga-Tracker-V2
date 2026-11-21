@@ -1,4 +1,4 @@
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -285,8 +285,9 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     let title: string = job.data.mangaName || '';
-    let author: string = job.data.author || '';
-    let description: string = job.data.description || '';
+    // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
+    let author = '';
+    let description = '';
     // var iconBuffer:Buffer|null|undefined = null
     if (icon || inputDate < oneMonthAgo) {
       job.log(logWithTimestamp('Loading overview page for title/icon'));
@@ -296,28 +297,21 @@ export async function getManga(
         timeout: 30000,
       });
 
-      if (!author) {
-        author = await page.evaluate(() => {
-          const blocks = Array.from(document.querySelectorAll('div.mpage__detail'));
+      author = await page.evaluate(() => {
+        const blocks = Array.from(document.querySelectorAll('div.mpage__detail'));
+        const authorBlock = blocks.find(
+          (b) => b.querySelector('dt')?.textContent?.trim() === 'Authors'
+        );
+        if (!authorBlock) return '';
+        return Array.from(authorBlock.querySelectorAll('dd a'))
+          .map((a) => (a.textContent ?? '').trim())
+          .filter(Boolean)
+          .join(', ');
+      });
 
-          const authorBlock = blocks.find(
-            (b) => b.querySelector('dt')?.textContent?.trim() === 'Authors'
-          );
-
-          if (!authorBlock) return '';
-
-          return Array.from(authorBlock.querySelectorAll('dd a'))
-            .map((a) => (a.textContent ?? '').trim())
-            .filter(Boolean)
-            .join(',');
-        });
-      }
-
-      if (!description) {
-        description = await page
-          .$eval('.mpage__desc', (el) => (el.textContent ?? '').trim())
-          .catch(() => '');
-      }
+      description = await page
+        .$eval('.mpage__desc', (el) => (el as HTMLElement).innerHTML)
+        .catch(() => '');
 
       const titleSelect = await page.waitForSelector('h1.mpage__title', {
         timeout: 10000,
@@ -403,8 +397,8 @@ export async function getManga(
       images: images,
       specialFetchData: '',
       sourceId: mangaId,
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'comix',
     };
   } catch (err) {

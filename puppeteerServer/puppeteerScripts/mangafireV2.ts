@@ -1,5 +1,5 @@
 import config from '../config.json';
-import { createTimestampLogger, match } from '../util';
+import { createTimestampLogger, match, pickMetadata } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -198,8 +198,9 @@ export async function getManga(
     job.log(logWithTimestamp('Chapter Data Fetched'));
     await job.updateProgress(40);
 
-    let author = titleData.data.authors?.[0]?.title || '';
-    let description = titleData.data.synopsisHtml || '';
+    // Kept only when the cover is fetched (or the manga is new); otherwise the stored values stay.
+    let author = '';
+    let description = '';
 
     let inputDate = new Date();
     const oneMonthAgo = new Date();
@@ -211,6 +212,8 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (!job.data.update || pullCoverImages) {
+      author = (titleData.data.authors ?? []).map((a) => a.title).filter(Boolean).join(', ');
+      description = titleData.data.synopsisHtml || '';
       job.log(logWithTimestamp('Loading Volume html'));
 
       try {
@@ -264,8 +267,8 @@ export async function getManga(
       images: images,
       specialFetchData: 'N/A',
       sourceId: titleData.data.id.toString() || 'Unknown',
-      author: author,
-      description: description,
+      author: pickMetadata(author, job.data.author),
+      description: pickMetadata(description, job.data.description),
       source: 'mangafire',
     };
   } catch (err) {

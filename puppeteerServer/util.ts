@@ -89,3 +89,59 @@ function parseBullJobId(fullId: string) {
   const [, queueName, jobId] = fullId.split(':');
   return { queueName, jobId };
 }
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  rsquo: '’',
+  lsquo: '‘',
+  rdquo: '”',
+  ldquo: '“',
+};
+
+/**
+ * Turn a scraped synopsis (HTML from some sites, Markdown-ish text from MangaDex) into plain text
+ * with paragraph breaks preserved. Returns '' for empty input.
+ */
+export function cleanMetadataText(input: string | null | undefined): string {
+  if (!input) return '';
+  let text = input
+    // HTML line/paragraph breaks -> newlines, then drop remaining tags
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '')
+    // Entities
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&([a-z]+);/gi, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m)
+    // Markdown: [label](url) -> label, bold/italic markers, horizontal rules
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/gm, '');
+
+  text = text
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text;
+}
+
+/** Values the database uses for "no author/description yet"; never worth keeping over fresh data. */
+const PLACEHOLDER_METADATA = new Set(['', 'unknown', 'unknown author', 'no description available']);
+
+/** Prefer a freshly scraped value; fall back to the stored one, ignoring placeholders. */
+export function pickMetadata(fresh: string | null | undefined, stored: string | null | undefined) {
+  const f = cleanMetadataText(fresh);
+  if (f && !PLACEHOLDER_METADATA.has(f.toLowerCase())) return f;
+  const s = (stored ?? '').trim();
+  return PLACEHOLDER_METADATA.has(s.toLowerCase()) ? '' : s;
+}
