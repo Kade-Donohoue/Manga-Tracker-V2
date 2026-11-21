@@ -29,7 +29,7 @@ import {
   authActions,
   UseAuthStatusInterface,
 } from '../hooks/useAuthStatus';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { toast } from 'react-toastify';
 import TextField from '@mui/material/TextField';
 import Stack from '@mui/material/Stack';
@@ -45,6 +45,17 @@ import DarkModeIcon from '@mui/icons-material/DarkMode';
 import SettingsBrightnessIcon from '@mui/icons-material/SettingsBrightness';
 import { useThemeMode } from '../components/DesignSystemProvider';
 import { ThemePreference } from '../theme';
+import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import Tabs from '@mui/material/Tabs';
+import Tab from '@mui/material/Tab';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 
 const uiSettingsConfig = [
   {
@@ -77,41 +88,63 @@ const uiSettingsConfig = [
   },
 ];
 
+type SettingsTab = 'appearance' | 'notifications' | 'categories' | 'account' | 'about';
+
+const settingsTabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
+  { id: 'appearance', label: 'Appearance', icon: <PaletteOutlinedIcon fontSize="small" /> },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: <NotificationsOutlinedIcon fontSize="small" />,
+  },
+  { id: 'categories', label: 'Categories', icon: <CategoryOutlinedIcon fontSize="small" /> },
+  { id: 'account', label: 'Account', icon: <PersonOutlineIcon fontSize="small" /> },
+  { id: 'about', label: 'About', icon: <InfoOutlinedIcon fontSize="small" /> },
+];
+
 export default function settings() {
   const authStatus = useAuthStatus();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  return (
-    <Box
-      sx={{
-        p: { xs: 2, sm: 4 },
-        width: '100%',
-        maxWidth: 880,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 3,
-      }}
-    >
-      <SettingsSection title="Appearance" description="How Manga Tracker looks on this device.">
-        <ThemePicker />
-      </SettingsSection>
+  // The open section lives in the URL hash so it survives reloads and can be linked to.
+  const hash = location.hash.replace('#', '') as SettingsTab;
+  const tab: SettingsTab = settingsTabs.some((t) => t.id === hash) ? hash : 'appearance';
+  const selectTab = (id: SettingsTab) => navigate({ hash: id }, { replace: true });
 
-      <SettingsSection title="Library" description="Options for the library and detail view." flush>
-        {uiSettingsConfig.map((setting) => (
-          <UISettingRow key={setting.key} setting={setting} />
-        ))}
-      </SettingsSection>
-
+  const content: Record<SettingsTab, React.ReactNode> = {
+    appearance: (
+      <>
+        <SettingsSection title="Theme" description="How Manga Tracker looks on this device.">
+          <ThemePicker />
+        </SettingsSection>
+        <SettingsSection
+          title="Library"
+          description="Options for the library and detail view."
+          flush
+        >
+          {uiSettingsConfig.map((setting) => (
+            <UISettingRow key={setting.key} setting={setting} />
+          ))}
+        </SettingsSection>
+      </>
+    ),
+    notifications: (
       <SettingsSection title="Notifications" flush>
         <NotificationsSettingsAccordion />
       </SettingsSection>
-
+    ),
+    categories: (
       <SettingsSection
         title="Categories"
         description="Create, reorder and color the categories you sort manga into."
       >
         <CategoryManager />
       </SettingsSection>
-
+    ),
+    account: (
       <SettingsSection title="Account">
         {authStatus.isLoading ? (
           <Typography color="text.secondary">Loading session…</Typography>
@@ -121,28 +154,125 @@ export default function settings() {
           <UserAccountSection authStatus={authStatus} />
         )}
       </SettingsSection>
-
-      <SettingsSection
-        title="Community"
-        description="Need help, have suggestions, or just want to chat? Join the Discord server."
-      >
-        <Button
-          variant="contained"
-          sx={{
-            bgcolor: '#5865F2', // Discord brand color
-            '&:hover': { bgcolor: '#4752C4' },
-          }}
-          href={import.meta.env.VITE_DISCORD_INVITE}
-          target="_blank"
-          rel="noopener noreferrer"
+    ),
+    about: (
+      <>
+        <SettingsSection
+          title="Community"
+          description="Need help, have suggestions, or just want to chat? Join the Discord server."
         >
-          Join Discord
-        </Button>
-      </SettingsSection>
+          <Button
+            variant="contained"
+            sx={{
+              bgcolor: '#5865F2', // Discord brand color
+              '&:hover': { bgcolor: '#4752C4' },
+            }}
+            href={import.meta.env.VITE_DISCORD_INVITE}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Join Discord
+          </Button>
+        </SettingsSection>
+        <SettingsSection title="Changelog" description="What's changed in each version." flush>
+          <ChangelogList />
+        </SettingsSection>
+      </>
+    ),
+  };
 
-      <SettingsSection title="Changelog" description="What's changed in each version." flush>
-        <ChangelogList />
-      </SettingsSection>
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        maxWidth: 1100,
+        display: 'flex',
+        flexDirection: isDesktop ? 'row' : 'column',
+      }}
+    >
+      {isDesktop ? (
+        <Box
+          component="nav"
+          aria-label="Settings sections"
+          sx={{
+            width: 220,
+            flexShrink: 0,
+            p: 3,
+            pr: 0,
+            position: 'sticky',
+            top: 0,
+            alignSelf: 'flex-start',
+          }}
+        >
+          <List disablePadding sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            {settingsTabs.map((t) => (
+              <ListItemButton
+                key={t.id}
+                selected={tab === t.id}
+                onClick={() => selectTab(t.id)}
+                sx={{
+                  borderRadius: 1,
+                  color: 'text.secondary',
+                  '&.Mui-selected': { color: 'primary.main' },
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}>{t.icon}</ListItemIcon>
+                <ListItemText
+                  primary={t.label}
+                  slotProps={{
+                    primary: {
+                      sx: {
+                        fontWeight: tab === t.id ? 600 : 500,
+                        color: tab === t.id ? 'text.primary' : 'inherit',
+                      },
+                    },
+                  }}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </Box>
+      ) : (
+        <Tabs
+          value={tab}
+          onChange={(_, v: SettingsTab) => selectTab(v)}
+          variant="scrollable"
+          allowScrollButtonsMobile
+          aria-label="Settings sections"
+          sx={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
+            bgcolor: 'background.default',
+            borderBottom: 1,
+            borderColor: 'divider',
+            minHeight: 48,
+          }}
+        >
+          {settingsTabs.map((t) => (
+            <Tab
+              key={t.id}
+              value={t.id}
+              label={t.label}
+              sx={{ minHeight: 48, px: 1.5, minWidth: 0 }}
+            />
+          ))}
+        </Tabs>
+      )}
+
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          p: { xs: 2, sm: 3 },
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 3,
+          maxWidth: 820,
+        }}
+      >
+        {content[tab]}
+      </Box>
     </Box>
   );
 }
@@ -467,9 +597,6 @@ function ThemePicker() {
 
   return (
     <Stack spacing={1}>
-      <Typography variant="body2" color="text.secondary">
-        Theme
-      </Typography>
       <ToggleButtonGroup
         exclusive
         value={preference}
