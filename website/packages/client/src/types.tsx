@@ -30,7 +30,7 @@ export interface mangaDetails {
   currentChap: number;
   userTitle: string | null;
   userCoverIndex: number;
-  /** Not tracked yet; optional until the server sends them. */
+  /** null when the source site hasn't provided one yet. */
   author?: string | null;
   description?: string | null;
   friends: {

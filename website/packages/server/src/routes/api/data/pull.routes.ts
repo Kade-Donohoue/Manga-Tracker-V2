@@ -9,6 +9,9 @@ import { getLiveUserStats } from '@/utils';
 
 const pullRouter = createRouter();
 
+/** Default value of mangaData.author (see db/schema.ts). */
+const UNKNOWN_AUTHOR = 'Unknown Author';
+
 pullRouter.post('/getUserManga', async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
@@ -45,6 +48,8 @@ pullRouter.post('/getUserManga', async (c) => {
       userCoverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
+      author: mangaData.author,
+      description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
     .from(userData)
@@ -90,6 +95,9 @@ pullRouter.post('/getUserManga', async (c) => {
 
   const compiledMangaList = manga.map((manga) => ({
     ...manga,
+    // Column defaults mean "not scraped yet"; send null so clients can hide them.
+    author: manga.author && manga.author !== UNKNOWN_AUTHOR ? manga.author : null,
+    description: manga.description?.trim() ? manga.description : null,
     slugList: manga.slugList.split(','),
     chapterTextList: manga.chapterTextList.split(','),
     friends: mangaIdFriendList[manga.mangaId] || [],
@@ -118,6 +126,8 @@ pullRouter.post('/getManga/:mangaId', async (c) => {
       coverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
+      author: mangaData.author,
+      description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
     .from(userData)

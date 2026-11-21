@@ -31,16 +31,6 @@ import AppDialog from '../AppDialog';
 import { useUISetting } from '../../hooks/useUiSetting';
 import { useUserCategories } from '../../hooks/useUserCategories';
 
-// Author/description aren't tracked yet. Until they are, non-production builds
-// show sample text so the layouts can be judged with realistic content.
-const SHOW_SAMPLE_METADATA = import.meta.env.MODE !== 'production';
-const SAMPLE_AUTHOR = 'Sample Author';
-const SAMPLE_DESCRIPTION =
-  'Sample synopsis — real descriptions will appear here once they are tracked. ' +
-  'A young swordsman sets out from a quiet mountain village after a mysterious traveler ' +
-  'leaves behind a map to a city no one has heard of. Along the way he gathers unlikely ' +
-  'allies, uncovers the truth about his family, and learns that the map leads somewhere ' +
-  'far more dangerous than he imagined.';
 
 interface SeriesModalProps {
   open: boolean;
@@ -240,8 +230,8 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   const displayTitle = manga.userTitle ? manga.userTitle : manga.mangaName;
   const coverUrl = `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${coverIndex}`;
   const fallbackCover = `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
-  const author = manga.author ?? (SHOW_SAMPLE_METADATA ? SAMPLE_AUTHOR : null);
-  const description = manga.description ?? (SHOW_SAMPLE_METADATA ? SAMPLE_DESCRIPTION : null);
+  const author = manga.author ?? null;
+  const description = manga.description ?? null;
   const category = catOptions?.find((c) => c.value === manga.userCat);
   const friendCount = friends.data?.length ?? 0;
 
