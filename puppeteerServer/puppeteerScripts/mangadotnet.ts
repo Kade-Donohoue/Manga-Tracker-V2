@@ -1,4 +1,4 @@
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -90,7 +90,7 @@ export async function getManga(
 ): Promise<fetchData> {
   if (config.debug.verboseLogging) console.log('mangaDex');
 
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
 
   // mangadot.net is behind Cloudflare, which rejects Node's fetch (403). Load the site in the
   // browser once to pass the check, then make every API call from that page.
@@ -124,13 +124,13 @@ export async function getManga(
   };
 
   try {
-    job.log(logWithTimestamp('Pulling Chapter Data!'));
+    jobLog('Pulling Chapter Data!');
 
     const chapterId = (url.match(/\/chapter\/([^/?#]+)/) || [, 'unknown'])[1];
     if (!chapterId)
       throw new Error('Manga: Unable to get Chapter ID. please unsure this url is valid!');
 
-    job.log(logWithTimestamp(`Chapter ID: ${chapterId}`));
+    jobLog(`Chapter ID: ${chapterId}`);
 
     // User uploads ("?source=user") live under /api/uploads, scanlator chapters under /api/chapters
     const isUserUpload = new URL(url).searchParams.get('source') === 'user';
@@ -141,12 +141,12 @@ export async function getManga(
       .catch(() => {
         throw new Error('Manga: Blocked by Cloudflare, please try again later!');
       });
-    job.log(logWithTimestamp('Site loaded'));
+    jobLog('Site loaded');
 
     const chapterRequest = await pageFetch(
       `/api/${isUserUpload ? 'uploads' : 'chapters'}/${chapterId}/images`
     );
-    job.log(logWithTimestamp(`Chapter Data Fetched! (${chapterRequest.status})`));
+    jobLog(`Chapter Data Fetched! (${chapterRequest.status})`);
 
     if (!chapterRequest.ok || !chapterRequest.json) {
       console.error(
@@ -167,7 +167,7 @@ export async function getManga(
 
     const mangaOverviewData: MangaOverviewResponse = mangaOverviewRequest.json;
 
-    job.log(logWithTimestamp(`Manga ID: ${mangaId}, Language: ${language}`));
+    jobLog(`Manga ID: ${mangaId}, Language: ${language}`);
 
     const chapterListRequest = await pageFetch(
       `/api/manga/${mangaId}/chapters/list?lang=${encodeURIComponent(language)}`
@@ -176,7 +176,7 @@ export async function getManga(
     if (!chapterListRequest.ok || !Array.isArray(chapterListRequest.json))
       throw new Error('Manga: Unable to fetch chapter list!');
 
-    job.log(logWithTimestamp('Data fetched, Proccessing!'));
+    jobLog('Data fetched, Proccessing!');
 
     const chapterData: ChapterListItem[] = chapterListRequest.json;
 
@@ -186,7 +186,7 @@ export async function getManga(
     let description = '';
 
     if (language !== 'en') {
-      job.log(logWithTimestamp('Not English Appending language'));
+      jobLog('Not English Appending language');
       title = ` (${language}) ${title}`;
     }
 
@@ -201,7 +201,7 @@ export async function getManga(
     if (slugList.length == 0 || slugList.length != chapterTextList.length)
       throw new Error('Manga: Issue fetching Chapters');
 
-    job.log(logWithTimestamp('Data Proccessed'));
+    jobLog('Data Proccessed');
 
     await job.updateProgress(40);
 
@@ -216,7 +216,7 @@ export async function getManga(
     if (icon || inputDate < oneMonthAgo) {
       author = mangaOverviewData.manga?.authors || '';
       description = mangaOverviewData.manga?.description || '';
-      job.log(logWithTimestamp('Fetching Image'));
+      jobLog('Fetching Image');
 
       const photo = mangaOverviewData.manga?.photo || currChapData.manga?.photo;
       if (config.debug.verboseLogging) console.log(photo);
@@ -227,14 +227,14 @@ export async function getManga(
 
       images.push({ image: resizedImage, index: 0 });
     }
-    job.log(logWithTimestamp('All Data fetch. processing data.'));
+    jobLog('All Data fetch. processing data.');
     await job.updateProgress(90);
 
     if (currentIndex == -1 && !ignoreIndex) {
       throw new Error('Manga: unable to find current chapter. Please retry or contact Admin!');
     }
 
-    job.log(logWithTimestamp('done'));
+    jobLog('done');
     await job.updateProgress(100);
     return {
       mangaName: title,
@@ -250,7 +250,7 @@ export async function getManga(
       source: 'mangaDotNet',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn(`Unable to fetch data for: ${url}`);
     if (config.debug.verboseLogging) console.warn(err);
 

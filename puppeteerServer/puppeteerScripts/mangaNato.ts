@@ -1,5 +1,5 @@
 import config from '../config.json';
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -92,7 +92,7 @@ export async function getManga(
 ): Promise<fetchData> {
   // throw new Error('Manga: MANGANATO CURRENTLY DISABLED!')
 
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
   const browser = await getBrowser();
   const page = await browser.newPage();
 
@@ -149,10 +149,10 @@ export async function getManga(
       await route.continue();
     });
 
-    job.log(logWithTimestamp('Loading Chapter Page'));
+    jobLog('Loading Chapter Page');
     await page.goto(url, { waitUntil: 'load', timeout: 10 * 1000 });
     await job.updateProgress(20);
-    job.log(logWithTimestamp('Chapter Page Loaded. Fetching Data'));
+    jobLog('Chapter Page Loaded. Fetching Data');
 
     const titleSelect = await page.$eval(
       '.breadcrumb a[title][href*="/manga/"]:not([href*="chapter"])',
@@ -194,7 +194,7 @@ export async function getManga(
     if (slugList.length <= 0)
       throw new Error('Manga: Issue fetching chapters! Please Contact and Admin!');
 
-    job.log(logWithTimestamp('Chapter Data Fetched'));
+    jobLog('Chapter Data Fetched');
     await job.updateProgress(40);
 
     let inputDate = new Date();
@@ -206,7 +206,7 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
-      job.log(logWithTimestamp('Loading Overview Page'));
+      jobLog('Loading Overview Page');
       allowAllRequests = true;
 
       await page.goto(overviewUrl);
@@ -216,7 +216,7 @@ export async function getManga(
         images.forEach((img) => (img.onerror = null));
       });
 
-      job.log(logWithTimestamp('Overview page loaded'));
+      jobLog('Overview page loaded');
 
       ({ author, description } = await page.evaluate(() => {
         // <div><p>Author(s):</p> Name <p></p></div> inside .info-wrap; names may also be links
@@ -242,10 +242,10 @@ export async function getManga(
 
       const photoUrl = (await photoElement?.evaluate((el: HTMLImageElement) => el.src)) as string;
 
-      job.log(logWithTimestamp('Photo Page Fetched'));
+      jobLog('Photo Page Fetched');
       await job.updateProgress(60);
 
-      job.log(logWithTimestamp('Loading Cover Image'));
+      jobLog('Loading Cover Image');
 
       if (config.debug.verboseLogging) console.log(photoUrl);
       const iconBuffer = await fetch(photoUrl, {
@@ -264,7 +264,7 @@ export async function getManga(
 
       if (config.debug.verboseLogging) console.log(iconBuffer);
       if (!iconBuffer.ok) throw new Error('Manga: Unable to fetch cover image contact an admin!');
-      job.log(logWithTimestamp('Cover Image Loaded saving now!'));
+      jobLog('Cover Image Loaded saving now!');
       await job.updateProgress(80);
 
       let resizedImage = await sharp(await iconBuffer.arrayBuffer())
@@ -274,7 +274,7 @@ export async function getManga(
       images.push({ image: resizedImage, index: 0 });
     }
     await job.updateProgress(90);
-    job.log(logWithTimestamp('All Data Fetched processing now'));
+    jobLog('All Data Fetched processing now');
 
     if (config.debug.verboseLogging) {
       console.log(url.split('chapter-').at(-1));
@@ -287,7 +287,7 @@ export async function getManga(
       throw new Error('Manga: Unable to find current chapter. Please retry or contact Admin!');
     }
 
-    job.log(logWithTimestamp('Done'));
+    jobLog('Done');
     await job.updateProgress(100);
     return {
       mangaName: mangaName,
@@ -303,7 +303,7 @@ export async function getManga(
       source: 'manganato',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn('Unable to fetch data for: ' + url);
     if (config.debug.verboseLogging) console.warn(err);
     //ensure only custom error messages gets sent to user

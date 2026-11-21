@@ -1,4 +1,4 @@
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -145,7 +145,7 @@ export async function getManga(
 ): Promise<fetchData> {
   if (config.debug.verboseLogging) console.log('Comix, ' + url);
 
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
   const browser = await getBrowser();
   let page = await browser.newPage();
 
@@ -199,7 +199,7 @@ export async function getManga(
     });
 
     job.updateProgress(0);
-    job.log(logWithTimestamp('Parsing URL'));
+    jobLog('Parsing URL');
 
     const parts = new URL(url).pathname.split('/').filter(Boolean);
 
@@ -213,7 +213,7 @@ export async function getManga(
     const mangaId = mangaSegment.split('-')[0];
 
     job.updateProgress(5);
-    job.log(logWithTimestamp('Url Parsed.'));
+    jobLog('Url Parsed.');
 
     // Marks the site's ad overlay as already shown so it never covers the page (as the extension does)
     await page.addInitScript(() => {
@@ -226,7 +226,7 @@ export async function getManga(
       popup.close().catch(() => {});
     });
 
-    job.log(logWithTimestamp('Loading title page for chapter list'));
+    jobLog('Loading title page for chapter list');
     await page.goto(`https://comix.to/title/${mangaSegment}`, {
       waitUntil: 'domcontentloaded',
       timeout: 30000,
@@ -253,13 +253,13 @@ export async function getManga(
         .catch(() => null);
 
       if (sluggedPath) {
-        job.log(logWithTimestamp(`Reloading slugged title page ${sluggedPath}`));
+        jobLog(`Reloading slugged title page ${sluggedPath}`);
         await page.goto(`https://comix.to${sluggedPath}`, {
           waitUntil: 'domcontentloaded',
           timeout: 30000,
         });
       } else {
-        job.log(logWithTimestamp('Could not find slugged title path; harvesting without it'));
+        jobLog('Could not find slugged title path; harvesting without it');
       }
     }
 
@@ -268,13 +268,16 @@ export async function getManga(
 
     const { slugList, chapterTextList, currentChapterIndex } = dedupeChapters(rawChapters, url);
 
-    job.log(logWithTimestamp('Chapter List Fetched' + JSON.stringify(rawChapters)));
+    jobLog(
+      `Chapter list fetched: ${rawChapters.length} rows -> ${slugList.length} chapters after picking one upload per chapter`
+    );
+    if (config.debug.verboseLogging) jobLog('Raw chapter rows: ' + JSON.stringify(rawChapters));
     // throw new Error('Not Implemented Yet');
 
-    job.log(logWithTimestamp('Parsing Chapter Data!'));
+    jobLog('Parsing Chapter Data!');
 
     job.updateProgress(60);
-    job.log(logWithTimestamp('Chapter Data Parsed! Checking cover Image Status'));
+    jobLog('Chapter Data Parsed! Checking cover Image Status');
 
     let inputDate = new Date();
     const oneMonthAgo = new Date();
@@ -290,7 +293,7 @@ export async function getManga(
     let description = '';
     // var iconBuffer:Buffer|null|undefined = null
     if (icon || inputDate < oneMonthAgo) {
-      job.log(logWithTimestamp('Loading overview page for title/icon'));
+      jobLog('Loading overview page for title/icon');
 
       await page.goto(overviewUrl, {
         waitUntil: 'domcontentloaded',
@@ -346,7 +349,7 @@ export async function getManga(
         throw new Error('Unable to find cover image');
       }
 
-      job.log(logWithTimestamp('Downloading cover image'));
+      jobLog('Downloading cover image');
 
       const imageResponse = await fetch(imageUrl, {
         headers: {
@@ -371,22 +374,18 @@ export async function getManga(
 
       job.updateProgress(85);
 
-      job.log(logWithTimestamp('Cover image processed'));
+      jobLog('Cover image processed');
     }
 
     if (currentChapterIndex == -1 && !ignoreIndex) {
-      job.log(
-        logWithTimestamp(
-          'Unable to find current chapter in chapter list data: ' +
+      jobLog('Unable to find current chapter in chapter list data: ' +
             currentChapterIndex +
             ' - ' +
-            chapterSegment
-        )
-      );
+            chapterSegment);
       throw new Error('Manga: unable to find current chapter. Please retry or contact Admin!');
     }
 
-    job.log(logWithTimestamp('done'));
+    jobLog('done');
     await job.updateProgress(100);
     return {
       mangaName: title,
@@ -402,7 +401,7 @@ export async function getManga(
       source: 'comix',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn(
       `Unable to fetch data for: ${url} -`,
       err instanceof Error ? err.message : String(err)
@@ -436,8 +435,28 @@ export async function getManga(
       await page.mouse.click(x, y, { delay: 40 + Math.floor(Math.random() * 60) });
     };
 
+    // Called by the harvester after the first page and after each page switch
+    const harvestStarted = Date.now();
+    let lastRoundAt = harvestStarted;
+    const onRound = (info: HarvestRoundInfo) => {
+      const now = Date.now();
+      const pageMs = now - lastRoundAt;
+      lastRoundAt = now;
+      const of = info.total != null ? ` of ${info.total}` : '';
+      if (info.round === 0) {
+        void jobLog(`[Comix] Page 1 loaded: ${info.after}${of} chapter rows`);
+        return;
+      }
+      const added = info.after - info.before;
+      void jobLog(
+        `[Comix] Page ${info.round + 1} (${info.method ?? 'click'}): +${added} rows, ` +
+          `${info.after}${of} total, took ${(pageMs / 1000).toFixed(1)}s` +
+          (info.grew ? '' : ' (no new rows; stopping)')
+      );
+    };
+
     const harvest = page.evaluate(
-      async ({ script, mangaId, knownIds, tap }) => {
+      async ({ script, mangaId, knownIds, tap, onRound }) => {
         const w = window as any;
         const titlePath = '/title/' + mangaId;
         if (location.pathname !== titlePath && !location.pathname.startsWith(titlePath + '-')) {
@@ -453,6 +472,10 @@ export async function getManga(
           settleMs: 6000,
           maxRounds: 1000,
           stopAtIds: knownIds,
+          // Fire-and-forget so a slow log write never delays paging
+          onRound: (info: HarvestRoundInfo) => {
+            if (typeof onRound === 'function') Promise.resolve(onRound(info)).catch(() => {});
+          },
         };
         // Must throw when the tap can't be sent: the harvester then falls straight back to
         // el.click() instead of waiting out two settle timeouts.
@@ -465,7 +488,7 @@ export async function getManga(
         (0, eval)(script);
         return await w.__comixHarvestPromise;
       },
-      { script: COMIX_HARVEST_CHAPTERS_JS, mangaId, knownIds, tap },
+      { script: COMIX_HARVEST_CHAPTERS_JS, mangaId, knownIds, tap, onRound },
       { exposeFunctions: true }
     ) as Promise<HarvestResult>;
 
@@ -484,17 +507,17 @@ export async function getManga(
     // If the timeout won, the page closes afterwards; don't leave this rejection unhandled
     harvest.catch(() => {});
 
-    await job.log(
-      `[Comix] Harvested ${result.count ?? result.chapters?.length ?? 0} chapters in ${
+    await jobLog(`[Comix] Harvested ${result.count ?? result.chapters?.length ?? 0} chapters in ${
         result.rounds ?? 0
-      } rounds (complete: ${result.complete}, reported total: ${result.reportedTotal ?? 'n/a'})`
-    );
-    if (result.diag?.length) {
-      await job.log(`[Comix] Harvest diag: ${JSON.stringify(result.diag)}`);
+      } rounds (complete: ${result.complete}, reported total: ${result.reportedTotal ?? 'n/a'})`);
+    // Per-page progress is already logged; keep the raw diagnostics for failures and verbose mode
+    const harvestFailed = !!result.error || (!result.complete && !result.stoppedAtKnown);
+    if (result.diag?.length && (harvestFailed || config.debug.verboseLogging)) {
+      await jobLog(`[Comix] Harvest diag: ${JSON.stringify(result.diag)}`);
     }
 
     if (result.error) {
-      await job.log(`[Comix] ERROR: ${result.error}`);
+      await jobLog(`[Comix] ERROR: ${result.error}`);
       throw new Error(result.error);
     }
 
@@ -605,6 +628,15 @@ interface ComixChapter {
   isOfficial?: boolean;
   createdAtFormatted?: string;
   [key: string]: unknown;
+}
+
+interface HarvestRoundInfo {
+  round: number;
+  before: number;
+  after: number;
+  total: number | null;
+  method?: 'tap' | 'click';
+  grew?: boolean;
 }
 
 interface HarvestedChapter {

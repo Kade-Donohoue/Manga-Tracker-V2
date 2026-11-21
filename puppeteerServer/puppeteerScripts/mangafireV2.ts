@@ -1,5 +1,5 @@
 import config from '../config.json';
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -108,7 +108,7 @@ export async function getManga(
   specialFetchData: string,
   job: Job
 ): Promise<fetchData> {
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
   const browser = await getBrowser();
   const page = await browser.newPage();
 
@@ -169,7 +169,7 @@ export async function getManga(
 
     if (!mangaId) throw new Error('Manga: Unable to get Manga ID!');
 
-    let chapterData = await getChapterList(mangaId, job);
+    let chapterData = await getChapterList(mangaId, job, jobLog);
     if (!chapterData) throw new Error('Manga: Unable to fetch Chapter List!');
 
     const titleDataResp = await fetch(
@@ -188,14 +188,14 @@ export async function getManga(
 
     if (config.debug.verboseLogging) console.log(chapterData);
 
-    await job.log(logWithTimestamp('Finished Fetching Chapter Data. Proccessing!'));
+    await jobLog('Finished Fetching Chapter Data. Proccessing!');
     await job.updateProgress(20);
 
     const mangaName = titleData.data.title;
 
     if (config.debug.verboseLogging) console.log(chapterData);
 
-    job.log(logWithTimestamp('Chapter Data Fetched'));
+    jobLog('Chapter Data Fetched');
     await job.updateProgress(40);
 
     // Kept only when the cover is fetched (or the manga is new); otherwise the stored values stay.
@@ -214,10 +214,10 @@ export async function getManga(
     if (!job.data.update || pullCoverImages) {
       author = (titleData.data.authors ?? []).map((a) => a.title).filter(Boolean).join(', ');
       description = titleData.data.synopsisHtml || '';
-      job.log(logWithTimestamp('Loading Volume html'));
+      jobLog('Loading Volume html');
 
       try {
-        job.log(logWithTimestamp(`Fetching image`));
+        jobLog(`Fetching image`);
         const res = await fetch(titleData.data.poster.large, { signal: AbortSignal.timeout(2000) });
 
         if (res.ok) {
@@ -228,14 +228,14 @@ export async function getManga(
             .toBuffer();
 
           images.push({ image: resizedImage, index: 0 });
-          job.log(logWithTimestamp(`Image processed successfully`));
+          jobLog(`Image processed successfully`);
         }
       } catch (err) {
-        job.log(logWithTimestamp(`Error processing image: ${(err as Error).message}`));
+        jobLog(`Error processing image: ${(err as Error).message}`);
       }
     }
     await job.updateProgress(90);
-    job.log(logWithTimestamp('All Data Fetched processing now'));
+    jobLog('All Data Fetched processing now');
 
     if (config.debug.verboseLogging) {
       console.log(url.split('chapter-').at(-1));
@@ -249,14 +249,14 @@ export async function getManga(
     const currentNumber = chapterData.numberById.get(currentId);
     if (currIndex === -1 && currentNumber !== undefined) {
       currIndex = chapterData.chapterTextList.indexOf(currentNumber.toString());
-      job.log(logWithTimestamp(`Matched chapter ${currentId} by number ${currentNumber}`));
+      jobLog(`Matched chapter ${currentId} by number ${currentNumber}`);
     }
 
     if (currIndex == -1 && !ignoreIndex) {
       throw new Error('Manga: Unable to find current chapter. Please retry or contact Admin!');
     }
 
-    job.log(logWithTimestamp('Done'));
+    jobLog('Done');
     await job.updateProgress(100);
     return {
       mangaName: mangaName,
@@ -272,7 +272,7 @@ export async function getManga(
       source: 'mangafire',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn('Unable to fetch data for: ' + url);
     if (config.debug.verboseLogging) console.warn(err);
 
@@ -291,9 +291,10 @@ export async function getManga(
 
 async function getChapterList(
   siteMangaId: string,
-  job: Job
+  job: Job,
+  // The caller's logger, so elapsed times stay relative to the job start
+  jobLog: ReturnType<typeof createJobLogger> = createJobLogger(job)
 ): Promise<{ slugList: string[]; chapterTextList: string[]; numberById: Map<string, number> }> {
-  const logWithTimestamp = createTimestampLogger();
 
   const chapterList: Chapter[] = [];
   let morePages = true;
@@ -325,7 +326,7 @@ async function getChapterList(
       });
     }
   } catch (err) {
-    job.log(logWithTimestamp(`Error fetching chapter list: ${(err as Error).message}`));
+    jobLog(`Error fetching chapter list: ${(err as Error).message}`);
     throw new Error('Unable to fetch chapter list!');
   }
 

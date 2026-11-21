@@ -6,6 +6,9 @@
  * list by clicking the "next" control (via window.__comixNativeTap when provided, so clicks are
  * trusted input events). Options come from window.__comixHarvestOptions; the result is exposed on
  * window.__comixHarvestPromise / window.__comixHarvest.
+ *
+ * Local change: an optional options.onRound(info) callback is called after the first page and
+ * after every page switch, for progress logging.
  */
 export const COMIX_HARVEST_CHAPTERS_JS = String.raw`
 (() => {
@@ -98,6 +101,11 @@ export const COMIX_HARVEST_CHAPTERS_JS = String.raw`
         { timeoutMs: 45000, settleMs: 5000, pollMs: 100, maxRounds: 40, stopAtIds: [] },
         window.__comixHarvestOptions || {});
     const stopAt = new Set((OPTIONS.stopAtIds || []).map(Number));
+    // Local addition (not in the upstream harvester): progress callback for the caller's job log
+    const report = (info) => {
+        if (typeof OPTIONS.onRound !== "function") return;
+        try { OPTIONS.onRound(info); } catch (e) {}
+    };
 
     const rowRoot = (anchor) => {
         let el = anchor;
@@ -230,6 +238,7 @@ export const COMIX_HARVEST_CHAPTERS_JS = String.raw`
 
         await waitFor(() => (absorb(), byId.size > 0) || null,
             { timeoutMs: OPTIONS.timeoutMs, intervalMs: OPTIONS.pollMs });
+        report({ round: 0, before: 0, after: byId.size, total: reportedTotal() });
 
         const sectionRoot = () => {
             const first = Array.from(document.querySelectorAll("a[href]"))
@@ -325,6 +334,14 @@ export const COMIX_HARVEST_CHAPTERS_JS = String.raw`
             entry.after = byId.size;
             entry.url = location.href;
             diag.push(entry);
+            report({
+                round: rounds,
+                before,
+                after: byId.size,
+                total: entry.total,
+                method: entry.method,
+                grew: !!grew,
+            });
             const now = parseMangaPath(location.pathname);
             if (hid && (!now || now.hid !== hid)) throw new Error("Left the title page for " + location.pathname);
             if (reachedKnown()) {

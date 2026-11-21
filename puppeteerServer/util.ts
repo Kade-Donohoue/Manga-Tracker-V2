@@ -57,6 +57,34 @@ export async function sendNotif(title: string, message: string): Promise<void> {
   );
 }
 
+function formatElapsed(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
+}
+
+/**
+ * Logger for a BullMQ job. Each line is "[HH:MM:SS.mmmZ +elapsed] message", where elapsed is the
+ * time since the logger (i.e. the job) started, so the gap between two lines is how long the step
+ * between them took. Never throws, and mirrors to the console when verbose logging is on.
+ */
+export function createJobLogger(job: { id?: string; queueName?: string; log(row: string): Promise<unknown> }) {
+  const start = Date.now();
+  return async (message: string): Promise<void> => {
+    const now = Date.now();
+    const line = `[${new Date(now).toISOString().slice(11, 23)}Z +${formatElapsed(now - start)}] ${message}`;
+    if (config.debug?.verboseLogging) console.log(`[${job.queueName ?? 'job'}:${job.id ?? '?'}] ${line}`);
+    try {
+      await job.log(line);
+    } catch (err) {
+      console.warn(`Failed to write job log for ${job.id}:`, err);
+    }
+  };
+}
+
+/** @deprecated Use createJobLogger; kept for the deprecated site scripts. */
 export function createTimestampLogger() {
   let lastTimestamp = Date.now();
 

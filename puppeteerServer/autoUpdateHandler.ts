@@ -2,7 +2,7 @@ import { FlowProducer, Job, Queue, QueueEvents, Worker } from 'bullmq';
 import { resolveSiteForUrl, sites } from './puppeteerScripts/sites';
 import { connection } from './connections';
 import config from './config.json';
-import { getJobByFullId, sendNotif } from './util';
+import { createJobLogger, getJobByFullId, sendNotif } from './util';
 import { oldMangaData, updateWebsiteJob } from './types';
 
 const flowProducer = new FlowProducer({
@@ -228,11 +228,7 @@ new Worker(
      * Write a message to the BullMQ job log.
      * These messages are visible in Bull Board under the job's Logs tab.
      */
-    const log = async (message: string) => {
-      const elapsedMs = Date.now() - startTime;
-
-      await job.log(`[${new Date().toLocaleTimeString()}] ${message} (${elapsedMs}ms elapsed)`);
-    };
+    const log = createJobLogger(job);
 
     const updateProgress = async (data: any) => {
       await job.updateProgress({

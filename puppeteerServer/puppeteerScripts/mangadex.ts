@@ -1,4 +1,4 @@
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -90,10 +90,10 @@ export async function getManga(
 ): Promise<fetchData> {
   if (config.debug.verboseLogging) console.log('mangaDex');
 
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
 
   try {
-    job.log(logWithTimestamp('Pulling Chapter Data!'));
+    jobLog('Pulling Chapter Data!');
 
     const chapterId = (url.match(/\/chapter\/([\w-]+)/) || [, 'unknown'])[1];
     if (!chapterId)
@@ -137,7 +137,7 @@ export async function getManga(
     if (!feedRequest.ok) throw new Error('Manga: Unable to fetch manga list!');
     if (!mangaRequest.ok) throw new Error('Manga: Unable to fetch manga Overview!');
 
-    job.log(logWithTimestamp('Data fetched, Proccessing!'));
+    jobLog('Data fetched, Proccessing!');
 
     const chapterData: mangaDexFeed = await feedRequest.json();
     const overViewData: overViewData = await mangaRequest.json();
@@ -148,7 +148,7 @@ export async function getManga(
     let description = '';
 
     if (language !== 'en') {
-      job.log(logWithTimestamp('Not English Appending language'));
+      jobLog('Not English Appending language');
       title = ` (${language}) ${title}`;
     }
 
@@ -171,7 +171,7 @@ export async function getManga(
     if (slugList.length == 0 || slugList.length != chapterTestList.length)
       throw new Error('Manga: Issue fetching Chapters');
 
-    job.log(logWithTimestamp('Data Proccessed'));
+    jobLog('Data Proccessed');
 
     await job.updateProgress(40);
 
@@ -184,7 +184,7 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
-      job.log(logWithTimestamp('Fetching Image'));
+      jobLog('Fetching Image');
 
       const attrs = overViewData.data.attributes;
       description = attrs.description?.en || Object.values(attrs.description ?? {})[0] || '';
@@ -220,7 +220,7 @@ export async function getManga(
 
       images.push({ image: resizedImage, index: 0 });
     }
-    job.log(logWithTimestamp('All Data fetch. processing data.'));
+    jobLog('All Data fetch. processing data.');
     await job.updateProgress(90);
 
     let currIndex = slugList.indexOf(chapterId);
@@ -231,7 +231,7 @@ export async function getManga(
       throw new Error('Manga: unable to find current chapter. Please retry or contact Admin!');
     }
 
-    job.log(logWithTimestamp('done'));
+    jobLog('done');
     await job.updateProgress(100);
     return {
       mangaName: title,
@@ -247,7 +247,7 @@ export async function getManga(
       source: 'mangadex',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn(`Unable to fetch data for: ${url}`);
     if (config.debug.verboseLogging) console.warn(err);
 

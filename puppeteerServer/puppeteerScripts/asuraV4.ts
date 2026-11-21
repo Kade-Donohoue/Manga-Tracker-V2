@@ -1,4 +1,4 @@
-import { createTimestampLogger, match, pickMetadata } from '../util';
+import {createJobLogger, match, pickMetadata } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -98,7 +98,7 @@ export async function getManga(
 ): Promise<fetchData> {
   if (config.debug.verboseLogging) console.log('Asura');
 
-  const logWithTimestamp = createTimestampLogger();
+  const jobLog = createJobLogger(job);
 
   const browser = await getBrowser();
   const page = await browser.newPage();
@@ -157,13 +157,13 @@ export async function getManga(
       await route.continue();
     });
 
-    job.log(logWithTimestamp('Starting Loading Chapter'));
+    jobLog('Starting Loading Chapter');
 
     const overviewUrl = url.split('/chapter/')[0];
     await page.goto(overviewUrl, { waitUntil: 'load', timeout: 10 * 1000 });
 
     await job.updateProgress(20);
-    job.log(logWithTimestamp('Chapter Loaded, starting retrial of overview URL and chapterData'));
+    jobLog('Chapter Loaded, starting retrial of overview URL and chapterData');
 
     // await page.click('div.select-none');
 
@@ -189,14 +189,12 @@ export async function getManga(
           .reverse()
     );
 
-    job.log(logWithTimestamp('Chapter List Fetched' + JSON.stringify(rawData)));
+    jobLog('Chapter List Fetched' + JSON.stringify(rawData));
 
     const chapterNumList = rawData.map((chapter) => chapter.href);
     const chapterTextData = rawData.map((chapter) => chapter.text);
 
-    job.log(
-      logWithTimestamp('Chapter List Fetched' + JSON.stringify([chapterNumList, chapterTextData]))
-    );
+    jobLog('Chapter List Fetched' + JSON.stringify([chapterNumList, chapterTextData]));
 
     const comicSlug = new URL(url).pathname.split('/').filter(Boolean)[1];
 
@@ -213,11 +211,11 @@ export async function getManga(
     // const overViewURL = await page.$eval('div > a.gap-3', (el: HTMLAnchorElement) => el.href); //No Longer Used?
     // if (!overViewURL) throw new Error('Manga: Unable to get base URL!'); //No Longer Used?
 
-    // job.log(logWithTimestamp(overViewURL)); //No Longer Used?
+    // jobLog(overViewURL); //No Longer Used?
     await job.updateProgress(35);
 
-    job.log(logWithTimestamp('Data Retried! processing Data'));
-    job.log(logWithTimestamp('Chapter Data Processed'));
+    jobLog('Data Retried! processing Data');
+    jobLog('Chapter Data Processed');
 
     if (chapterNumList.length == 0)
       throw new Error('Manga: Issue fetching Chapters, no data was found!');
@@ -227,7 +225,7 @@ export async function getManga(
       console.log(chapterNumList, chapterTextData);
       console.log(title);
     }
-    job.log(logWithTimestamp('Info Gathered'));
+    jobLog('Info Gathered');
 
     await job.updateProgress(40);
 
@@ -240,7 +238,7 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
-      job.log(logWithTimestamp('Starting Icon Fetch'));
+      jobLog('Starting Icon Fetch');
 
       // Still on the overview page: author links to /browse?author=..., full synopsis is #description-text
       ({ author, description } = await page.evaluate(() => ({
@@ -257,7 +255,7 @@ export async function getManga(
         (img: HTMLImageElement) => img.src
       );
 
-      job.log(logWithTimestamp('Going to Photo'));
+      jobLog('Going to Photo');
       allowAllRequests = true;
 
       const response = await page.request.get(photo);
@@ -273,7 +271,7 @@ export async function getManga(
         index: 0,
       });
     }
-    job.log(logWithTimestamp('Data fetched'));
+    jobLog('Data fetched');
     await job.updateProgress(80);
 
     const currIndex = chapterNumList.indexOf(url.split('/chapter/').at(-1) || '');
@@ -297,7 +295,7 @@ export async function getManga(
       source: 'asura',
     };
   } catch (err) {
-    job.log(logWithTimestamp(`Error: ${err}`));
+    jobLog(`Error: ${err}`);
     console.warn(`Unable to fetch data for: ${url}, setting 10 second timeout`);
     // await asuraQueue.rateLimit(10000);
     if (config.debug.verboseLogging) console.warn(err);
