@@ -1,16 +1,14 @@
 import React from 'react';
 import { dropdownOption, mangaDetails } from '../types';
-import Select from 'react-select';
 import { toast } from 'react-toastify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
+import AppDialog from './AppDialog';
+import { OptionSelect, SearchSelect } from './inputs/OptionSelect';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
 import Stack from '@mui/material/Stack';
-import CancelIcon from '@mui/icons-material/Cancel';
+import Typography from '@mui/material/Typography';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 
@@ -20,40 +18,6 @@ interface ChangeChapterModalProps {
   mangaInfo: Map<string, mangaDetails> | undefined;
   mangaIds: string[];
 }
-
-const modalStyle = {
-  position: 'absolute',
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  bgcolor: '#1f1f1f',
-  border: '2px solid #000',
-  borderRadius: '8px',
-  boxShadow: '24',
-  p: 4,
-};
-
-const customStyles = {
-  control: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: '#fff',
-  }),
-  singleValue: (base: any, state: any) => ({
-    ...base,
-    color: 'white',
-    backgroundColor: state.isFocused ? '#444' : '#2e2e2e',
-  }),
-  menu: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: 'white',
-  }),
-  option: (base: any, state: any) => ({
-    ...base,
-    backgroundColor: state.isSelected ? '#22346e' : state.isFocused ? '#444' : '#2e2e2e',
-  }),
-};
 
 export default function ChangeChapterModal({
   open,
@@ -177,133 +141,80 @@ export default function ChangeChapterModal({
 
   if (!mangaInfo || !mangaId) return null;
 
+  const jumpButtons: { label: string; onClick: () => void; menu?: 'next' | 'prev' }[] = [
+    { label: 'First', onClick: () => setChapter(chapterOptions.at(-1) ?? null) },
+    { label: 'Prev', onClick: () => handleJump(1, 'prev'), menu: 'prev' },
+    {
+      label: 'Current',
+      onClick: () =>
+        setChapter(
+          chapterOptions[
+            Math.abs((mangaInfo?.get(mangaId)?.currentIndex || 0) - chapterOptions.length + 1)
+          ]
+        ),
+    },
+    { label: 'Next', onClick: () => handleJump(1, 'next'), menu: 'next' },
+    { label: 'Latest', onClick: () => setChapter(chapterOptions[0]) },
+  ];
+
   return (
-    <Modal open={open} onClose={onClose} aria-labelledby="chap-modal-title">
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <h2 id="chap-modal-title" style={{ color: 'white', marginBottom: 5 }}>
-          Select the Last Chapter You’ve Read
-        </h2>
-
-        <Stack spacing={2}>
-          <Select
-            name="chap"
-            value={newChapter}
-            onChange={setChapter}
-            options={chapterOptions}
-            styles={customStyles}
-            isSearchable
-          />
-
-          <h3 id="chap-modal-title" style={{ color: 'white' }}>
-            Jump To
-          </h3>
-          <Stack
-            direction="row"
-            spacing={1}
-            useFlexGap
-            sx={{
-              flexWrap: 'wrap',
-              maxWidth: '100%',
-            }}
-          >
-            <Button
-              variant="outlined"
-              onClick={() => setChapter(chapterOptions.at(-1) ?? null)}
-              sx={{
-                flex: '1 1 auto',
-                minWidth: '100px',
-                maxWidth: '150px',
-              }}
-            >
-              First
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                handleJump(1, 'prev');
-              }}
-              sx={{
-                flex: '1 1 auto',
-                minWidth: '100px',
-                maxWidth: '150px',
-              }}
-              onContextMenu={(e) => handleContextMenu(e, 'prev')}
-            >
-              prev
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() =>
-                setChapter(
-                  chapterOptions[
-                    Math.abs(
-                      (mangaInfo?.get(mangaId)?.currentIndex || 0) - chapterOptions.length + 1
-                    )
-                  ]
-                )
-              }
-              sx={{
-                flex: '1 1 auto',
-                minWidth: '100px',
-                maxWidth: '150px',
-              }}
-            >
-              Current
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                handleJump(1, 'next');
-              }}
-              sx={{
-                flex: '1 1 auto',
-                minWidth: '100px',
-                maxWidth: '150px',
-              }}
-              onContextMenu={(e) => handleContextMenu(e, 'next')}
-            >
-              next
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => setChapter(chapterOptions[0])}
-              sx={{
-                flex: '1 1 auto',
-                minWidth: '100px',
-                maxWidth: '150px',
-              }}
-            >
-              Latest
-            </Button>
-          </Stack>
-
+    <AppDialog
+      open={open}
+      onClose={onClose}
+      title="Select the last chapter you've read"
+      subtitle={mangaInfo.get(mangaId)?.mangaName}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
           <Button
             onClick={() => {
               changeCurrChapter();
               onClose();
             }}
             variant="contained"
-            color="primary"
-            fullWidth
           >
-            Submit
+            Save
           </Button>
-        </Stack>
+        </>
+      }
+    >
+      <SearchSelect
+        label="Chapter"
+        value={newChapter}
+        onChange={setChapter}
+        options={chapterOptions}
+      />
 
-        <SvgIcon
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 10, right: 10, cursor: 'pointer' }}
-        >
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-        <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-          {[5, 10, 15, 20, 25].map((amt) => (
-            <MenuItem key={amt} onClick={() => handleJump(amt, menuType)}>
-              {menuType === 'next' ? `Go Forward ${amt}` : `Go Back ${amt}`}
-            </MenuItem>
+      <div>
+        <Typography variant="overline" color="text.secondary">
+          Jump to
+        </Typography>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
+          {jumpButtons.map((b) => (
+            <Button
+              key={b.label}
+              variant="outlined"
+              size="small"
+              onClick={b.onClick}
+              onContextMenu={b.menu ? (e) => handleContextMenu(e, b.menu!) : undefined}
+              sx={{ flex: '1 1 0', minWidth: 72 }}
+            >
+              {b.label}
+            </Button>
           ))}
-        </Menu>
-      </Box>
-    </Modal>
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+          Right-click Prev or Next to jump several chapters.
+        </Typography>
+      </div>
+
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        {[5, 10, 15, 20, 25].map((amt) => (
+          <MenuItem key={amt} onClick={() => handleJump(amt, menuType)}>
+            {menuType === 'next' ? `Go Forward ${amt}` : `Go Back ${amt}`}
+          </MenuItem>
+        ))}
+      </Menu>
+    </AppDialog>
   );
 }

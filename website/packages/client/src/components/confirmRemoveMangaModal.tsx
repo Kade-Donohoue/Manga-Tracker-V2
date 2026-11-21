@@ -80,16 +80,16 @@ export default function ConfirmRemovalModal({
       aria-labelledby="remove-dialog-title"
       aria-describedby="remove-dialog-description"
     >
-      <DialogTitle id="remove-dialog-title" sx={{ bgcolor: '#1f1f1f', color: '#ffffff' }}>
-        Remove Manga?
+      <DialogTitle id="remove-dialog-title">
+        {mangaIds.length > 1 ? `Remove ${mangaIds.length} manga?` : 'Remove manga?'}
       </DialogTitle>
-      <DialogContent sx={{ bgcolor: '#1f1f1f' }}>
-        <DialogContentText id="remove-dialog-description" sx={{ color: 'lightgrey' }}>
-          Are you sure you no longer want to track this manga? Your data related to this manga will
-          be PERMANENTLY removed!
+      <DialogContent>
+        <DialogContentText id="remove-dialog-description">
+          You'll stop tracking {mangaIds.length > 1 ? 'these manga' : 'this manga'}, and your
+          progress for {mangaIds.length > 1 ? 'them' : 'it'} will be permanently deleted.
         </DialogContentText>
       </DialogContent>
-      <DialogActions sx={{ bgcolor: '#1f1f1f' }}>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} autoFocus>
           Cancel
         </Button>
@@ -100,11 +100,10 @@ export default function ConfirmRemovalModal({
             }
             onClose();
           }}
-          sx={{ color: '#ffffff' }}
           variant="contained"
           color="error"
         >
-          Remove!
+          Remove
         </Button>
       </DialogActions>
     </Dialog>

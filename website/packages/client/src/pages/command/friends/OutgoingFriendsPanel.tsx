@@ -5,10 +5,14 @@ import { useQuery } from '@tanstack/react-query';
 import React from 'react';
 
 import Box from '@mui/material/Box';
-import AddCircleOutlinedIcon from '@mui/icons-material/AddCircleOutlined';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+import PersonAddIcon from '@mui/icons-material/PersonAddAlt1';
+import OutboxOutlinedIcon from '@mui/icons-material/OutboxOutlined';
 import AddFriendModal from '../../../components/friends/AddFriendModal';
-import CardActionArea from '@mui/material/CardActionArea';
-import Card from '@mui/material/Card';
+import FriendCardSkeleton from '../../../components/friends/FriendCardSkeleton';
+import { friendGridSx } from '../../../components/friends/FriendCardShell';
+import FriendsEmptyState from '../../../components/friends/FriendsEmptyState';
 
 async function fetchRequests(): Promise<{ message: string; data: friend[] }> {
   const resp = await fetch(`${fetchPath}/api/friends/getSent`, {
@@ -36,53 +40,49 @@ export default function OutgoingFriendsPanel() {
     staleTime: 60 * 1000,
   });
 
-  if (isLoading || isError) return <div />;
-  return (
-    <Box
-      sx={{
-        width: 'maxWidth',
-        height: 'maxHeight',
-        display: 'flex',
-        justifyContent: 'center',
-        justifyItems: 'center',
-        gap: 1,
-      }}
-    >
-      {data?.data.map((friend) => (
-        <FriendOutgoingCard
-          userId={friend.userID}
-          userName={friend.userName}
-          imgUrl={friend.imageURl}
-          sentAt={new Date(friend.sentAt.replace(' ', 'T') + 'Z')}
-          requestId={friend.friendId}
-        />
-      ))}
+  if (isLoading)
+    return (
+      <Box sx={friendGridSx}>
+        {Array.from({ length: 3 }).map((_, i) => (
+          <FriendCardSkeleton key={i} />
+        ))}
+      </Box>
+    );
+  if (isError) return <div />;
 
-      <Card
-        sx={{
-          width: 320,
-          height: 200,
-          backgroundColor: 'black',
-          color: 'white',
-        }}
-      >
-        <CardActionArea onClick={(e) => setAddOpen(true)}>
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              height: '100%',
-            }}
-          >
-            <AddCircleOutlinedIcon sx={{ width: 200, height: 200 }} />
-          </Box>
-        </CardActionArea>
-      </Card>
+  return (
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'center', mb: 2, gap: 2 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+          Requests you've sent that are waiting for a response.
+        </Typography>
+        <Button variant="contained" startIcon={<PersonAddIcon />} onClick={() => setAddOpen(true)}>
+          Add friend
+        </Button>
+      </Box>
+
+      {data?.data.length ? (
+        <Box sx={friendGridSx}>
+          {data.data.map((friend) => (
+            <FriendOutgoingCard
+              key={friend.friendId}
+              userId={friend.userID}
+              userName={friend.userName}
+              imgUrl={friend.imageURl}
+              sentAt={new Date(friend.sentAt.replace(' ', 'T') + 'Z')}
+              requestId={friend.friendId}
+            />
+          ))}
+        </Box>
+      ) : (
+        <FriendsEmptyState
+          icon={<OutboxOutlinedIcon />}
+          title="No pending requests"
+          body="Add a friend by username to start sharing what you're reading."
+        />
+      )}
 
       <AddFriendModal open={addOpen} onClose={() => setAddOpen(false)} />
-      {/* <FriendOutgoingCard userId="1245" userName="Kgamer5911" imgUrl="https://cdn.discordapp.com/avatars/381109499479719940/2aaa432f08750167eb6864ececa49aed.webp" mangaTracked="365" chaptersRead="7856"/>
-      <FriendOutgoingCard userId="1245" userName="Jucv" imgUrl="https://cdn.discordapp.com/avatars/456939350744104960/948e186b4133d64068f2d5f1f03bc3b5.webp" mangaTracked="406" chaptersRead="11620"/> */}
-    </Box>
+    </>
   );
 }

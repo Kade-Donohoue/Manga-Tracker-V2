@@ -4,7 +4,7 @@ import { friend, mangaDetails } from '../../types'; // Update path if needed
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { StatCard } from '../statcard';
+import { UserStatCards, UserStats } from '../statcard';
 import AddTrackedManga from '../AddTrackedManga';
 
 import Dialog from '@mui/material/Dialog';
@@ -46,12 +46,7 @@ type friendData = {
     received: friendManga[];
     sent: friendManga[];
   };
-  stats: {
-    readChapters: number;
-    trackedChapters: number;
-    readThisMonth: number;
-    averagePerDay: number;
-  };
+  stats: UserStats;
 };
 
 const fetchFriendsData = async (friendId: string): Promise<friendData> => {
@@ -197,28 +192,20 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
 
       <DialogContent dividers>
         {/* Stats Section */}
-        <Typography variant="subtitle1" gutterBottom>
+        <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
           Stats
         </Typography>
-        <Grid container spacing={2}>
-          {friendData.stats ? (
-            Object.entries(friendData?.stats).map(([key, value], index) => (
-              <StatCard label={key} value={value} key={index} />
-            ))
-          ) : (
-            <div />
-          )}
-        </Grid>
+        <UserStatCards stats={friendData.stats} />
 
         {/* Recommended Manga Section */}
         <Box sx={{ mt: 4 }}>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
             Incoming Recommendations
           </Typography>
           {friendData.recomendations && friendData?.recomendations.received.length > 0 ? (
             <Grid container spacing={2}>
               {friendData.recomendations.received.map((manga) => (
-                <Grid sx={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
                   <Card
                     onContextMenu={(e) => handleMenuOpenRec(e, manga)}
                     sx={{
@@ -272,7 +259,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
               ))}
             </Grid>
           ) : (
-            <Typography variant="subtitle1" gutterBottom>
+            <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
               No Recomendations
             </Typography>
           )}
@@ -280,13 +267,13 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
 
         {/* Sent Recommended Manga Section */}
         <Box sx={{ mt: 4 }}>
-          <Typography variant="subtitle1" gutterBottom>
+          <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
             Outgoing Recommendations
           </Typography>
           {friendData.recomendations && friendData?.recomendations.sent.length > 0 ? (
             <Grid container spacing={2}>
               {friendData.recomendations.sent.map((manga) => (
-                <Grid sx={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
+                <Grid size={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
                   <Card
                     onContextMenu={(e) => handleMenuOpenSent(e, manga)}
                     sx={{
@@ -340,7 +327,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
               ))}
             </Grid>
           ) : (
-            <Typography variant="subtitle1" gutterBottom>
+            <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
               Nothing Sent
             </Typography>
           )}

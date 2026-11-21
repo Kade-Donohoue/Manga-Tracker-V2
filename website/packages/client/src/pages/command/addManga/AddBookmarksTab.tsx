@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import Select, { StylesConfig } from 'react-select';
 import { Box, Button, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { dropdownOption } from '../../../types';
-import { customStyles } from '../../../styled/index';
+import { OptionSelect } from '../../../components/inputs/OptionSelect';
 import { useUserCategories } from '../../../hooks/useUserCategories';
 import { fetchPath } from '../../../vars';
 import { isMangaUrl } from '../../../supportedSites';
@@ -145,20 +144,18 @@ export default function AddBookmarksTab() {
       <input type="file" onChange={parseJson} style={{ marginBottom: '16px' }} />
       {folders.length > 0 && (
         <>
-          <Typography>Select a Folder:</Typography>
-          <Select
+          <OptionSelect
+            label="Bookmark folder"
             value={selectedFolder}
             onChange={setSelectedFolder}
             options={folders}
-            styles={customStyles as StylesConfig<dropdownOptionBookmark, false>}
           />
           <Box sx={{ mt: 2 }}>
-            <Typography>Choose a Category:</Typography>
-            <Select
+            <OptionSelect
+              label="Category"
               value={selectedCat}
-              onChange={(cat) => setSelectedCat(cat as dropdownOption)}
+              onChange={setSelectedCat}
               options={catOptions}
-              styles={customStyles}
             />
           </Box>
           <Button

@@ -43,11 +43,8 @@ export default function NotificationsSettingsAccordion() {
   };
 
   return (
-    <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-      <AccordionSummary
-        expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-        id="panel-notifications-header"
-      >
+    <Accordion>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-notifications-header">
         Push Notifications
       </AccordionSummary>
       <AccordionDetails>

@@ -1,16 +1,11 @@
 import React, { useState } from 'react';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
-
-import CancelIcon from '@mui/icons-material/Cancel';
 
 import { toast } from 'react-toastify';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchPath } from '../vars';
-import { modalStyle } from '../AppStyles';
+import AppDialog from './AppDialog';
 import TextField from '@mui/material/TextField';
 
 interface SetUserTitleModalProps {
@@ -102,54 +97,37 @@ const SetUserTitleModal: React.FC<SetUserTitleModalProps> = ({ open, onClose, ma
   }
 
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="cat-modal-title"
-      aria-describedby="cat-modal-description"
+      title="Set a custom title"
+      subtitle="Leave blank to reset to the original title."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={() => {
+              submitTitle();
+              onClose();
+            }}
+            variant="contained"
+            disabled={isLoading}
+          >
+            {isLoading ? 'Saving…' : 'Save'}
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <label htmlFor="titleInput">Enter New Title</label>
-        <TextField
-          type="text"
-          id="titleInput"
-          name="titleInput"
-          placeholder="Best Manga in The World! Leave Blank to reset"
-          variant="outlined"
-          size="small"
-          sx={{
-            width: '100%',
-            color: 'white',
-            '& .MuiOutlinedInput-root': {
-              '& fieldset': { borderColor: '#ccc' },
-              '&:hover fieldset': { borderColor: '#b3b3b3' },
-              '&.Mui-focused fieldset': { borderColor: '#2684ff' },
-              // padding: '12px 20px',
-              marginBottom: '10px',
-              borderRadius: '4px',
-              boxSizing: 'border-box',
-            },
-            background: 'inherit',
-          }}
-        />
-        <br />
-        <Button
-          onClick={() => {
-            submitTitle();
-            onClose();
-          }}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mb: 2 }}
-        >
-          {isLoading ? 'Loading...' : 'Submit!'}
-        </Button>
-        <SvgIcon onClick={onClose} sx={{ position: 'absolute', top: 10, right: 10 }}>
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <TextField
+        id="titleInput"
+        name="titleInput"
+        label="Title"
+        placeholder="Best Manga in The World!"
+        fullWidth
+        autoFocus
+        slotProps={{ htmlInput: { maxLength: 192 } }}
+      />
+    </AppDialog>
   );
 };
 

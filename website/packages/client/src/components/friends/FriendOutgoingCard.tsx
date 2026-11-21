@@ -3,14 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { fetchPath } from '../../vars';
 
-import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import CardActions from '@mui/material/CardActions';
-import CardHeader from '@mui/material/CardHeader';
-import IconButton from '@mui/material/IconButton';
 import CloseIcon from '@mui/icons-material/Close';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
+import FriendCardShell from './FriendCardShell';
 
 export default function FriendOutgoingCard(userData: {
   userId: string;
@@ -62,36 +57,21 @@ export default function FriendOutgoingCard(userData: {
   }
 
   return (
-    <Card sx={{ width: 320, height: 150 }}>
-      <CardHeader
-        avatar={
-          <Avatar sx={{ bgcolor: 'blue' }} aria-label="User Icon" src={userData.imgUrl}>
-            {userData.userName.charAt(0) || '?'}
-          </Avatar>
-        }
-        action={
-          <IconButton
-            aria-label="settings"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <MoreVertIcon />
-          </IconButton>
-        }
-        title={userData.userName || 'Unknown'}
-        subheader={timeAgo(userData.sentAt)}
-      />
-
-      <CardActions sx={{ display: 'flex', justifyContent: 'center' }}>
+    <FriendCardShell
+      name={userData.userName}
+      imageUrl={userData.imgUrl}
+      subtitle={`Sent ${timeAgo(userData.sentAt)}`}
+      actions={
         <Button
           variant="outlined"
-          sx={{ width: '100%' }}
+          color="inherit"
+          startIcon={<CloseIcon />}
+          sx={{ flex: 1 }}
           onClick={() => cancelRequest(userData.requestId)}
         >
-          <CloseIcon />
+          Cancel request
         </Button>
-      </CardActions>
-    </Card>
+      }
+    />
   );
 }

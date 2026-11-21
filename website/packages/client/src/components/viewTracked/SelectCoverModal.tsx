@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { mangaDetails } from '../../types';
 
-import Modal from '@mui/material/Modal';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
-import CancelIcon from '@mui/icons-material/Cancel';
-import Stack from '@mui/material/Stack';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import AppDialog from '../AppDialog';
 import { toast } from 'react-toastify';
 import { fetchPath } from '../../vars';
 import { useQueryClient } from '@tanstack/react-query';
@@ -18,20 +16,6 @@ interface SelectCoverModalProps {
   mangaInfo: Map<string, mangaDetails> | undefined;
   mangaId: string;
 }
-
-const modalStyle = {
-  position: 'absolute' as const,
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  bgcolor: '#1f1f1f',
-  border: '2px solid #000',
-  borderRadius: '8px',
-  boxShadow: 24,
-  p: 4,
-  maxHeight: '80vh',
-  overflowY: 'auto',
-};
 
 export default function SelectCoverModal({
   open,
@@ -57,7 +41,7 @@ export default function SelectCoverModal({
   if (!mangaInfo || !manga) return null;
 
   async function submitCover(newIndex: number) {
-    const notif = toast.loading('Setting Title!', { closeOnClick: true, draggable: true });
+    const notif = toast.loading('Setting Cover!', { closeOnClick: true, draggable: true });
     try {
       if (newIndex !== -1 && newIndex > (manga?.imageIndexes ?? 0)) {
         toast.update(notif, {
@@ -126,112 +110,91 @@ export default function SelectCoverModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} aria-labelledby="cover-modal-title">
-      <Box
-        sx={{
-          width: '80vw',
-          ...modalStyle,
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        <h2 id="cover-modal-title" style={{ color: 'white', marginBottom: 10 }}>
-          Select a Cover Image
-        </h2>
-        <Box
-          sx={{
-            flex: 1,
-            overflowY: 'auto',
-            pr: 1, // keep scrollbar from overlapping images
-          }}
-        >
-          <Stack
-            direction="row"
-            sx={{
-              gap: 2,
-              margin: 2,
-              justifyContent: 'flex-start',
-              flexWrap: 'wrap',
-              alignItems: 'flex-start',
-            }}
-          >
-            {Array.from({ length: (manga.imageIndexes ?? 0) + 1 }, (_, i) => i).map((index) => {
-              const imgUrl =
-                `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${index}` ||
-                'mangaNotFoundImage.png';
-
-              const isSelected = selected === index;
-
-              return (
-                <ButtonBase
-                  key={index}
-                  onClick={() => setSelected((prev) => (prev === index ? null : index))}
-                  sx={{
-                    borderRadius: 2,
-                    overflow: 'hidden',
-                    outline: isSelected ? '3px solid #1976d2' : 'none',
-                    transition: 'all 0.2s ease-in-out',
-                    '&:hover': {
-                      opacity: 0.85,
-                    },
-                  }}
-                >
-                  <img
-                    src={imgUrl}
-                    alt={manga.mangaName}
-                    style={{
-                      width: '180px',
-                      height: 'auto',
-                      display: 'block',
-                      objectFit: 'cover',
-                    }}
-                  />
-                </ButtonBase>
-              );
-            })}
-          </Stack>
-        </Box>
-
-        <Stack
-          direction="row"
-          sx={{
-            pt: 2,
-            borderTop: '1px solid #333',
-            justifyContent: 'flex-end',
-            gap: 2,
-            mt: 2,
-          }}
-        >
+    <AppDialog
+      open={open}
+      onClose={onClose}
+      title="Choose a cover"
+      subtitle={manga.mangaName}
+      maxWidth="lg"
+      dividers
+      actions={
+        <>
           <Button
-            variant="outlined"
-            color="secondary"
+            color="inherit"
             onClick={() => {
               submitCover(-1); //set to latest chap
               onClose();
             }}
+            sx={{ mr: 'auto' }}
           >
-            Reset
+            Reset to default
           </Button>
+          <Button onClick={onClose}>Cancel</Button>
           <Button
             variant="contained"
-            color="primary"
             onClick={() => {
               const indexToSend = selected === null ? -1 : selected;
               submitCover(indexToSend);
               onClose();
             }}
           >
-            Set Cover
+            Set cover
           </Button>
-        </Stack>
+        </>
+      }
+    >
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+          gap: 2,
+          py: 2,
+        }}
+      >
+        {Array.from({ length: (manga.imageIndexes ?? 0) + 1 }, (_, i) => i).map((index) => {
+          const imgUrl = `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${index}`;
+          const isSelected = selected === index;
 
-        <SvgIcon
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 10, right: 10, cursor: 'pointer' }}
-        >
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
+          return (
+            <ButtonBase
+              key={index}
+              onClick={() => setSelected((prev) => (prev === index ? null : index))}
+              aria-pressed={isSelected}
+              sx={{
+                position: 'relative',
+                borderRadius: 1,
+                overflow: 'hidden',
+                aspectRatio: '2 / 3',
+                bgcolor: 'background.raised',
+                outline: (t) => (isSelected ? `3px solid ${t.palette.primary.main}` : 'none'),
+                outlineOffset: 2,
+                transition: 'opacity 0.15s ease-in-out',
+                '&:hover': { opacity: 0.85 },
+              }}
+            >
+              <Box
+                component="img"
+                src={imgUrl}
+                alt={`${manga.mangaName} cover ${index + 1}`}
+                loading="lazy"
+                sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+              {isSelected && (
+                <CheckCircleIcon
+                  color="primary"
+                  sx={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 6,
+                    bgcolor: 'background.paper',
+                    borderRadius: '50%',
+                  }}
+                />
+              )}
+            </ButtonBase>
+          );
+        })}
       </Box>
-    </Modal>
+    </AppDialog>
   );
 }

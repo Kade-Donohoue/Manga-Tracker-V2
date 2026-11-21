@@ -37,6 +37,13 @@ import IconButton from '@mui/material/IconButton';
 import Avatar from '@mui/material/Avatar';
 import Chip from '@mui/material/Chip';
 import NotificationsSettingsAccordion from '../components/settings/notification';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import LightModeIcon from '@mui/icons-material/LightMode';
+import DarkModeIcon from '@mui/icons-material/DarkMode';
+import SettingsBrightnessIcon from '@mui/icons-material/SettingsBrightness';
+import { useThemeMode } from '../components/DesignSystemProvider';
+import { ThemePreference } from '../theme';
 
 const uiSettingsConfig = [
   {
@@ -54,6 +61,13 @@ const uiSettingsConfig = [
       'Reduces the height of card images to show more cards at once. (Warning: cuts off images!)',
   },
   {
+    key: 'bannerDetailLayout',
+    label: 'Banner Detail View',
+    default: false,
+    tooltip:
+      'Opens manga in a layout with a blurred cover banner and separate Overview and Chapters tabs.',
+  },
+  {
     key: 'inlineFiltersEnabled',
     label: 'Show Filters Inline',
     default: false,
@@ -67,14 +81,18 @@ export default function settings() {
   const navigate = useNavigate();
 
   return (
-    <div style={{ padding: 32, width: '100%' }}>
+    <Box sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 960 }}>
       <div>
-        <h1>Settings</h1> <br />
-        <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-            id="panel-category-header"
-          >
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-appearance-header">
+            Appearance
+          </AccordionSummary>
+          <AccordionDetails>
+            <ThemePicker />
+          </AccordionDetails>
+        </Accordion>
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-category-header">
             UI Settings
           </AccordionSummary>
           <AccordionDetails>
@@ -102,22 +120,16 @@ export default function settings() {
           </AccordionDetails>
         </Accordion>
         <NotificationsSettingsAccordion />
-        <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-            id="panel-category-header"
-          >
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-category-header">
             Categories V3
           </AccordionSummary>
           <AccordionDetails>
             <CategoryManager />
           </AccordionDetails>
         </Accordion>
-        <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-            id="panel-changelog-header"
-          >
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-changelog-header">
             Changelog
           </AccordionSummary>
 
@@ -126,17 +138,9 @@ export default function settings() {
               {changeLog
                 .sort((a, b) => (a.version < b.version ? 1 : -1)) // newest first
                 .map((log) => (
-                  <Accordion
-                    key={log.version}
-                    sx={{
-                      backgroundColor: '#2a2a2a',
-                      color: '#ffffff',
-                      borderRadius: 1,
-                      '&:before': { display: 'none' },
-                    }}
-                  >
+                  <Accordion key={log.version} sx={{ bgcolor: 'background.raised' }}>
                     <AccordionSummary
-                      expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
+                      expandIcon={<ExpandMoreIcon />}
                       id={`panel-${log.version}-header`}
                     >
                       <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
@@ -185,11 +189,8 @@ export default function settings() {
             </Box>
           </AccordionDetails>
         </Accordion>
-        <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-            id="panel-user-header"
-          >
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-user-header">
             <Typography>User</Typography>
           </AccordionSummary>
           <AccordionDetails>
@@ -216,7 +217,7 @@ export default function settings() {
                   <Typography>{user?.name ?? 'N/A'}</Typography>
                 </Box>
 
-                <Divider sx={{ backgroundColor: '#444' }} />
+                <Divider />
 
                 <Box>
                   <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
@@ -225,7 +226,7 @@ export default function settings() {
                   <Typography>{user?.email ?? 'N/A'}</Typography>
                 </Box>
 
-                <Divider sx={{ backgroundColor: '#444' }} />
+                <Divider />
 
                 <Box>
                   <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
@@ -234,7 +235,7 @@ export default function settings() {
                   <Typography>{user?.createdAt.toDateString() ?? 'N/A'}</Typography>
                 </Box>
 
-                <Divider sx={{ backgroundColor: '#444' }} />
+                <Divider />
 
                 <Box>
                   <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
@@ -243,7 +244,7 @@ export default function settings() {
                   <Typography>{user?.id ?? 'N/A'}</Typography>
                 </Box>
 
-                <Divider sx={{ backgroundColor: '#444' }} />
+                <Divider />
 
                 <Button
                   startIcon={<LogoutIcon />}
@@ -270,11 +271,8 @@ export default function settings() {
             )}
           </AccordionDetails> */}
         </Accordion>
-        <Accordion sx={{ backgroundColor: '#1e1e1e', color: '#ffffff', width: '80%' }}>
-          <AccordionSummary
-            expandIcon={<ExpandMoreIcon sx={{ color: '#ffffff' }} />}
-            id="panel-discord-header"
-          >
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-discord-header">
             Join the Community
           </AccordionSummary>
           <AccordionDetails>
@@ -299,7 +297,7 @@ export default function settings() {
           </AccordionDetails>
         </Accordion>
       </div>
-    </div>
+    </Box>
   );
 }
 
@@ -386,7 +384,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
         </Button>
       </Box>
 
-      <Divider sx={{ backgroundColor: '#444' }} />
+      <Divider />
 
       {/* Profile */}
       <Box>
@@ -443,7 +441,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
         </Stack>
       </Box>
 
-      <Divider sx={{ backgroundColor: '#444' }} />
+      <Divider />
 
       {/* Security */}
       <Box>
@@ -499,7 +497,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
         </Stack>
       </Box>
 
-      <Divider sx={{ backgroundColor: '#444' }} />
+      <Divider />
 
       {/* Sessions */}
       <Box>
@@ -540,6 +538,37 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
           ))}
         </Stack>
       </Box>
+    </Stack>
+  );
+}
+
+function ThemePicker() {
+  const { preference, setPreference } = useThemeMode();
+  const options: { value: ThemePreference; label: string; icon: React.ReactNode }[] = [
+    { value: 'light', label: 'Light', icon: <LightModeIcon fontSize="small" /> },
+    { value: 'dark', label: 'Dark', icon: <DarkModeIcon fontSize="small" /> },
+    { value: 'system', label: 'System', icon: <SettingsBrightnessIcon fontSize="small" /> },
+  ];
+
+  return (
+    <Stack spacing={1}>
+      <Typography variant="body2" color="text.secondary">
+        Theme
+      </Typography>
+      <ToggleButtonGroup
+        exclusive
+        value={preference}
+        onChange={(_, v: ThemePreference | null) => v && setPreference(v)}
+        size="small"
+        aria-label="Theme"
+      >
+        {options.map((o) => (
+          <ToggleButton key={o.value} value={o.value} sx={{ gap: 1, px: 2 }}>
+            {o.icon}
+            {o.label}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
     </Stack>
   );
 }

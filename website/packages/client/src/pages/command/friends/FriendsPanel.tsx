@@ -4,6 +4,9 @@ import { useFriends } from '../../../hooks/useFriends';
 import { useState } from 'react';
 import FriendModal from '../../../components/friends/FriendModal';
 import FriendCardSkeleton from '../../../components/friends/FriendCardSkeleton';
+import { friendGridSx } from '../../../components/friends/FriendCardShell';
+import FriendsEmptyState from '../../../components/friends/FriendsEmptyState';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 
 export default function FriendsPanel() {
   const { data, isLoading, isError } = useFriends();
@@ -12,18 +15,8 @@ export default function FriendsPanel() {
 
   if (isLoading)
     return (
-      <Box
-        sx={{
-          width: '100%',
-          height: '100%',
-          display: 'flex',
-          justifyContent: 'center',
-          justifyItems: 'center',
-          gap: 1,
-          flexWrap: 'wrap',
-        }}
-      >
-        {Array.from({ length: 12 }).map((_, index) => (
+      <Box sx={friendGridSx}>
+        {Array.from({ length: 8 }).map((_, index) => (
           <FriendCardSkeleton key={index} />
         ))}
       </Box>
@@ -31,26 +24,29 @@ export default function FriendsPanel() {
 
   if (isError) return <div />;
 
+  if (!data?.data.length)
+    return (
+      <FriendsEmptyState
+        icon={<GroupOutlinedIcon />}
+        title="No friends yet"
+        body="Send a request from the Outgoing tab to see what your friends are reading."
+      />
+    );
+
   return (
-    <Box
-      sx={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        justifyContent: 'center',
-        justifyItems: 'center',
-        gap: 1,
-        flexWrap: 'wrap',
-      }}
-    >
+    <>
+      {/* Outside the grid: FriendModal renders a placeholder <div> while loading,
+          which would otherwise take the first grid cell and shift the cards. */}
       <FriendModal
         open={Boolean(friendOpen)}
         onCloseFriend={() => setFriendOpen(undefined)}
         friend={data?.data.find((f) => f.userID === friendOpen)}
       />
-      {data?.data.map((friend) => (
-        <FriendCard friend={friend} openFriend={setFriendOpen} key={friend.userID} />
-      ))}
-    </Box>
+      <Box sx={friendGridSx}>
+        {data?.data.map((friend) => (
+          <FriendCard friend={friend} openFriend={setFriendOpen} key={friend.userID} />
+        ))}
+      </Box>
+    </>
   );
 }

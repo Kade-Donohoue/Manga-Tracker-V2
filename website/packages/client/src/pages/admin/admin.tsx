@@ -214,7 +214,7 @@ export default function AdminTools() {
 
       <Grid container spacing={3}>
         {/* Impersonate */}
-        <Grid sx={{ xs: 12, md: 6 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6" gutterBottom>
@@ -265,7 +265,7 @@ export default function AdminTools() {
         </Grid>
 
         {/* Ban / Unban */}
-        <Grid sx={{ xs: 12, md: 6 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Card>
             <CardContent>
               <Typography variant="h6">Ban / Unban User</Typography>
@@ -307,7 +307,7 @@ export default function AdminTools() {
         </Grid>
 
         {/* User Requests */}
-        <Grid sx={{ xs: 12 }}>
+        <Grid size={{ xs: 12 }}>
           <Card>
             <CardContent>
               <Typography variant="h6">User Requests</Typography>
@@ -407,12 +407,12 @@ export default function AdminTools() {
         </Grid>
 
         {/* Correct manga data */}
-        <Grid sx={{ xs: 12 }}>
+        <Grid size={{ xs: 12 }}>
           <MangaCorrection key={correctionTarget?.n ?? 0} open={correctionTarget} />
         </Grid>
 
         {/* Reports / Placeholder */}
-        <Grid sx={{ xs: 12 }}>
+        <Grid size={{ xs: 12 }}>
           <Card>
             <CardContent>
               {/* <Button onClick={() => navigate('/admin/users')}>User Management</Button>

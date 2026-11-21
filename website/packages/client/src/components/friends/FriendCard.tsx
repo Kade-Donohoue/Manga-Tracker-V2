@@ -7,11 +7,8 @@ import React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import ConfirmRemoveDialog from '../ConfirmRemoveDialog';
 
-import Avatar from '@mui/material/Avatar';
-import Card from '@mui/material/Card';
-import CardActionArea from '@mui/material/CardActionArea';
-import CardActions from '@mui/material/CardActions';
-import CardHeader from '@mui/material/CardHeader';
+import Divider from '@mui/material/Divider';
+import FriendCardShell, { FriendStat } from './FriendCardShell';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Menu from '@mui/material/Menu';
@@ -31,6 +28,7 @@ export default function FriendCard({
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
   const menuOpen = Boolean(anchorEl);
   const handleMenuClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
     setAnchorEl(event.currentTarget);
   };
   const handleMenuClose = () => {
@@ -73,74 +71,52 @@ export default function FriendCard({
     });
   }
 
-  return (
-    <Card sx={{ width: 320, height: 150 }}>
-      <CardActionArea onClick={() => openFriend(friend.userID)} component="div">
-        <CardHeader
-          avatar={
-            <Avatar sx={{ bgcolor: 'blue' }} aria-label="User Icon" src={friend.imageURl}>
-              {friend.userName.charAt(0) || '?'}
-            </Avatar>
-          }
-          action={
-            <div>
-              <IconButton
-                aria-label="settings"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleMenuClick(e);
-                }}
-              >
-                <MoreVertIcon />
-              </IconButton>
-              <Menu
-                id="basic-menu"
-                anchorEl={anchorEl}
-                open={menuOpen}
-                onClose={handleMenuClose}
-                slotProps={{
-                  list: {
-                    'aria-labelledby': 'basic-button',
-                  },
-                }}
-              >
-                <MenuItem onClick={handleMenuClose}>Open</MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    handleMenuClose();
-                    setConfirmOpen(true);
-                  }}
-                  sx={{ color: 'red' }}
-                >
-                  Remove Friend
-                </MenuItem>
-              </Menu>
-            </div>
-          }
-          title={friend.userName || 'Unknown'}
-          subheader={`Since ${new Date(
-            friend.respondedAt.replace(' ', 'T') + 'Z'
-          ).toLocaleDateString(undefined, {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-          })}`}
-        />
+  const since = new Date(friend.respondedAt.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 
-        <CardActions sx={{ display: 'flex', justifyContent: 'center' }}>
-          <Box sx={{ textAlign: 'center', px: 2 }}>
-            Manga Tracked
-            <br />
-            {friend.mangaCount}
-          </Box>
-          <Box sx={{ borderLeft: '1px solid #ffffff', height: '60px', mx: 2 }} />
-          <Box sx={{ textAlign: 'center', px: 2 }}>
-            Chapters Read
-            <br />
-            {friend.chaptersRead}
-          </Box>
-        </CardActions>
-      </CardActionArea>
+  return (
+    <>
+      <FriendCardShell
+        name={friend.userName}
+        imageUrl={friend.imageURl}
+        subtitle={`Friends since ${since}`}
+        onClick={() => openFriend(friend.userID)}
+        headerAction={
+          <>
+            <IconButton aria-label="Friend options" size="small" onClick={handleMenuClick}>
+              <MoreVertIcon fontSize="small" />
+            </IconButton>
+            <Menu anchorEl={anchorEl} open={menuOpen} onClose={handleMenuClose}>
+              <MenuItem
+                onClick={() => {
+                  handleMenuClose();
+                  openFriend(friend.userID);
+                }}
+              >
+                Open
+              </MenuItem>
+              <MenuItem
+                onClick={() => {
+                  handleMenuClose();
+                  setConfirmOpen(true);
+                }}
+                sx={{ color: 'error.main' }}
+              >
+                Remove friend
+              </MenuItem>
+            </Menu>
+          </>
+        }
+      >
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <FriendStat label="Manga tracked" value={friend.mangaCount} />
+          <Divider orientation="vertical" flexItem />
+          <FriendStat label="Chapters read" value={friend.chaptersRead} />
+        </Box>
+      </FriendCardShell>
 
       <ConfirmRemoveDialog
         open={confirmOpen}
@@ -151,6 +127,6 @@ export default function FriendCard({
         }}
         itemName={`Friendship with ${friend.userName}`}
       />
-    </Card>
+    </>
   );
 }

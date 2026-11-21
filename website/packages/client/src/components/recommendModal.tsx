@@ -1,15 +1,12 @@
 import React from 'react';
-import CancelIcon from '@mui/icons-material/Cancel';
-import Select from 'react-select';
 import { toast } from 'react-toastify';
 import { fetchPath } from '../vars';
 import { dropdownOption, mangaDetails } from '../types';
 import { useFriends } from '../hooks/useFriends';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
+import AppDialog from './AppDialog';
+import { OptionSelect, SearchSelect } from './inputs/OptionSelect';
 
 interface RecommendModalProps {
   open: boolean;
@@ -17,44 +14,6 @@ interface RecommendModalProps {
   mangaIds: string[];
   onSuccess: () => void;
 }
-
-const modalStyle = {
-  position: 'absolute',
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  bgcolor: '#1f1f1f',
-  border: '2px solid #000',
-  borderRadius: '8px',
-  boxShadow: '24',
-  p: 4,
-};
-
-const customStyles = {
-  control: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: '#fff',
-  }),
-  singleValue: (base: any, state: any) => ({
-    ...base,
-    color: 'white',
-    backgroundColor: state.isFocused ? '#444' : '#2e2e2e',
-  }),
-  menu: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: 'white',
-  }),
-  option: (base: any, state: any) => ({
-    ...base,
-    backgroundColor: state.isSelected ? '#22346e' : state.isFocused ? '#444' : '#2e2e2e',
-  }),
-  input: (base: any) => ({
-    ...base,
-    color: 'white !important',
-  }),
-};
 
 const sendRecommendation = async (mangaId: string, friendId: string | undefined) => {
   if (!friendId) toast.error('Select a Friend!', { closeOnClick: true, draggable: true });
@@ -114,51 +73,38 @@ export default function RecommendModal({
   if (!mangaIds || mangaIds.length === 0) return <div />;
 
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="cat-modal-title"
-      aria-describedby="cat-modal-description"
+      title="Recommend to a friend"
+      subtitle={mangaIds.length > 1 ? `${mangaIds.length} manga selected` : undefined}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={() => {
+              mangaIds.forEach((mangaId) => {
+                sendRecommendation(mangaId, friend?.value);
+              });
+              onSuccess();
+              onClose();
+            }}
+            variant="contained"
+          >
+            Send
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <h2 id="cat-modal-title" style={{ color: 'white' }}>
-          Select A Friend
-        </h2>
-
-        <Select
-          name="friend"
-          id="friend"
-          className="friendSelect"
-          value={friend}
-          onChange={setFriend}
-          options={friendOptions}
-          styles={customStyles}
-          isSearchable={true}
-        />
-
-        <Button
-          onClick={() => {
-            mangaIds.forEach((mangaId) => {
-              sendRecommendation(mangaId, friend?.value);
-            });
-            onSuccess();
-            onClose();
-          }}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mt: 2 }}
-        >
-          Submit
-        </Button>
-
-        <SvgIcon
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 10, right: 10, cursor: 'pointer' }}
-        >
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <SearchSelect
+        id="friend"
+        label="Friend"
+        placeholder="Choose a friend…"
+        value={friend ?? null}
+        onChange={setFriend}
+        options={friendOptions}
+        loading={isLoading}
+      />
+    </AppDialog>
   );
 }

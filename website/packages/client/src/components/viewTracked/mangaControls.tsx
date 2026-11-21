@@ -1,17 +1,46 @@
-import React, { useState, ChangeEvent, useRef } from 'react';
-import Select from 'react-select';
+import React, { useState } from 'react';
 import { dropdownOption } from '../../types';
-import { customStyles } from '../../styled';
-
-import TextField from '@mui/material/TextField';
-import Box from '@mui/material/Box';
-import IconButton from '@mui/material/IconButton';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Checkbox from '@mui/material/Checkbox';
-import Popover from '@mui/material/Popover';
-import FilterListIcon from '@mui/icons-material/FilterList';
-import Badge from '@mui/material/Badge';
+import { MultiOptionSelect } from '../inputs/OptionSelect';
 import { useUISetting } from '../../hooks/useUiSetting';
+
+import { alpha, useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import IconButton from '@mui/material/IconButton';
+import InputAdornment from '@mui/material/InputAdornment';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Popover from '@mui/material/Popover';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
+
+import SearchIcon from '@mui/icons-material/Search';
+import ClearIcon from '@mui/icons-material/Clear';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import SortIcon from '@mui/icons-material/Sort';
+import CheckIcon from '@mui/icons-material/Check';
+import DotIcon from '@mui/icons-material/FiberManualRecord';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+
+export const sortOptions: dropdownOption[] = [
+  { value: 'mangaName_asc', label: 'Alphabetical (A → Z)' },
+  { value: 'mangaName_desc', label: 'Alphabetical (Z → A)' },
+  { value: 'interactTime_desc', label: 'Last Interacted (Newest)' },
+  { value: 'interactTime_asc', label: 'Last Interacted (Oldest)' },
+  { value: 'currentChap_desc', label: 'Chapters Read (Most)' },
+  { value: 'currentChap_asc', label: 'Chapters Read (Least)' },
+  { value: 'chapsUnread_desc', label: 'Chapters Remaining (Most)' },
+  { value: 'chapsUnread_asc', label: 'Chapters Remaining (Least)' },
+  { value: 'updateTime_desc', label: 'Last Updated (Recent)' },
+  { value: 'updateTime_asc', label: 'Last Updated (Oldest)' },
+  { value: 'search', label: 'Title Search' },
+];
 
 interface MangaControlsProps {
   currentSearch: string;
@@ -23,6 +52,10 @@ interface MangaControlsProps {
   unreadChecked: boolean;
   setUnreadChecked: (val: boolean) => void;
   catOptions: dropdownOption[] | undefined;
+  /** Number of manga shown after filtering; hidden while loading. */
+  resultCount?: number;
+  selectionMode?: boolean;
+  onToggleSelectionMode?: () => void;
 }
 
 const MangaControls: React.FC<MangaControlsProps> = ({
@@ -35,165 +68,206 @@ const MangaControls: React.FC<MangaControlsProps> = ({
   unreadChecked,
   setUnreadChecked,
   catOptions,
+  resultCount,
+  selectionMode,
+  onToggleSelectionMode,
 }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [inlineFiltersEnabled] = useUISetting('inlineFiltersEnabled', false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const handleSearchChange = (e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value);
 
-  const [open, setOpen] = useState<boolean>(false);
-  const handleClick = (event: React.MouseEvent<HTMLElement>) => setOpen(true);
-  const handleClose = () => setOpen(false);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+  const [sortAnchor, setSortAnchor] = useState<HTMLElement | null>(null);
+
+  const isFiltered = (value: string) => filterOptions.some((f) => f.value === value);
+  const toggleFilter = (cat: dropdownOption) =>
+    setFilterOptions(
+      isFiltered(cat.value)
+        ? filterOptions.filter((f) => f.value !== cat.value)
+        : [...filterOptions, cat]
+    );
+
+  const currentSort = sortOptions.find((o) => o.value === sortSelection?.value) ?? sortOptions[0];
 
   return (
     <Box
-      ref={containerRef}
       sx={{
         display: 'flex',
-        justifyContent: 'center',
         alignItems: 'center',
         gap: 1,
         flexWrap: 'wrap',
-        mt: 1,
+        px: { xs: 2, sm: 3 },
+        py: 1.5,
+        borderBottom: 1,
+        borderColor: 'divider',
+        bgcolor: 'background.default',
       }}
     >
-      {/* Search box */}
       <TextField
         id="search"
-        label="Search"
+        placeholder="Search your library"
         value={currentSearch}
-        onChange={handleSearchChange}
-        variant="outlined"
+        onChange={(e) => setSearch(e.target.value)}
         size="small"
-        sx={{
-          width: inlineFiltersEnabled ? '50vw' : '75vw',
-          '& .MuiOutlinedInput-root': {
-            '& fieldset': { borderColor: '#ccc' },
-            '&:hover fieldset': { borderColor: '#b3b3b3' },
-            '&.Mui-focused fieldset': { borderColor: '#2684ff' },
+        sx={{ flex: '1 1 240px', maxWidth: { sm: 420 } }}
+        slotProps={{
+          input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+              </InputAdornment>
+            ),
+            endAdornment: currentSearch ? (
+              <InputAdornment position="end">
+                <IconButton size="small" aria-label="Clear search" onClick={() => setSearch('')}>
+                  <ClearIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : undefined,
           },
-          background: 'inherit',
         }}
       />
 
-      {inlineFiltersEnabled ? (
-        <Select<dropdownOption, true>
-          placeholder="Add Filters"
-          isMulti
-          value={filterOptions}
-          onChange={(options) => setFilterOptions(options as dropdownOption[])}
-          options={catOptions}
-          closeMenuOnSelect={false}
-          styles={{
-            ...customStyles,
-            control: (provided, state) => ({
-              ...customStyles.control?.(provided, state),
-              width: '25vw', // ✅ set width here
-            }),
-            menu: (provided, state) => ({
-              ...customStyles.menu?.(provided, state),
-              width: '25vw', // ✅ makes dropdown match
-            }),
-          }}
-          className="selectField"
-          isSearchable={false}
-        />
-      ) : (
-        <div />
-      )}
-
-      {/* Filter icon */}
-      <IconButton onClick={handleClick} size="small">
-        <Badge
-          color="primary"
-          variant="dot"
-          invisible={filterOptions.length === 0 && !unreadChecked} // hide badge when no filters
-        >
-          <FilterListIcon />
-        </Badge>
-      </IconButton>
-
-      {/* Popover */}
-      <Popover
-        open={open}
-        anchorEl={containerRef.current}
-        onClose={handleClose}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'center' }}
-        slotProps={{
-          paper: {
-            sx: {
-              p: 2,
-              minWidth: { xs: '90vw', sm: '60vw' }, // responsive width
-            },
-          },
-        }}
-      >
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {/* Filters On Popover*/}
-          {inlineFiltersEnabled ? (
-            <div />
-          ) : (
-            <Select<dropdownOption, true>
-              placeholder="Add Filters"
-              isMulti
-              value={filterOptions}
-              onChange={(options) => setFilterOptions(options as dropdownOption[])}
-              options={catOptions}
-              closeMenuOnSelect={false}
-              styles={{
-                ...customStyles,
-                container: (base) => ({ ...base, width: '100%' }), // fill the popover width
-                menuPortal: (base) => ({ ...base, zIndex: 1300 }), // appear above popover
-              }}
-              menuPortalTarget={document.body}
-              className="selectField"
-              isSearchable={false}
-            />
-          )}
-
-          {/* Sort On Popover*/}
-          <Select
-            value={sortSelection}
-            onChange={(selection) => setSortSelection(selection as dropdownOption)}
-            options={[
-              { value: 'mangaName_asc', label: 'Alphabetical (A → Z)' },
-              { value: 'mangaName_desc', label: 'Alphabetical (Z → A)' },
-              { value: 'interactTime_desc', label: 'Last Interacted (Newest)' },
-              { value: 'interactTime_asc', label: 'Last Interacted (Oldest)' },
-              { value: 'currentChap_desc', label: 'Chapters Read (Most)' },
-              { value: 'currentChap_asc', label: 'Chapters Read (Least)' },
-              {value: 'chapsUnread_desc', label: 'Chapters Remaining(Most)'},
-              {value: 'chapsUnread_asc', label: 'Chapters Remaining(Least)'},
-              { value: 'updateTime_desc', label: 'Last Updated (Recent)' },
-              { value: 'updateTime_asc', label: 'Last Updated (Oldest)' },
-              { value: 'search', label: 'Title Search' },
-            ]}
-            styles={{
-              ...customStyles,
-              container: (base) => ({ ...base, width: '100%' }), // fill the popover width
-              menuPortal: (base) => ({ ...base, zIndex: 1300 }), // appear above popover
-            }}
-            menuPortalTarget={document.body}
-            className="selectField"
-            isSearchable={false}
-          />
-
-          {/* Unread */}
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={unreadChecked}
-                onChange={(e) => setUnreadChecked(e.target.checked)}
-                sx={{
-                  color: '#ddd',
-                  '&.Mui-checked': { color: '#22346e' },
-                }}
-              />
-            }
-            label="Unread"
+      {inlineFiltersEnabled && (
+        <Box sx={{ flex: '1 1 220px', maxWidth: { sm: 360 } }}>
+          <MultiOptionSelect
+            size="small"
+            placeholder="Filter categories"
+            value={filterOptions}
+            onChange={setFilterOptions}
+            options={catOptions}
           />
         </Box>
+      )}
+
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Chip
+          icon={<DotIcon sx={{ fontSize: '0.7rem !important' }} />}
+          label="Unread"
+          color={unreadChecked ? 'primary' : 'default'}
+          variant={unreadChecked ? 'filled' : 'outlined'}
+          onClick={() => setUnreadChecked(!unreadChecked)}
+          aria-pressed={unreadChecked}
+        />
+
+        {!inlineFiltersEnabled && (
+          <Button
+            color={filterOptions.length ? 'primary' : 'inherit'}
+            startIcon={<FilterListIcon />}
+            onClick={(e) => setFilterAnchor(e.currentTarget)}
+          >
+            {filterOptions.length ? `Categories (${filterOptions.length})` : 'Categories'}
+          </Button>
+        )}
+
+        {isMobile ? (
+          <Tooltip title={`Sort: ${currentSort.label}`}>
+            <IconButton onClick={(e) => setSortAnchor(e.currentTarget)} aria-label="Sort">
+              <SortIcon />
+            </IconButton>
+          </Tooltip>
+        ) : (
+          <Button
+            color="inherit"
+            startIcon={<SortIcon />}
+            onClick={(e) => setSortAnchor(e.currentTarget)}
+          >
+            {currentSort.label}
+          </Button>
+        )}
+
+        {onToggleSelectionMode && (
+          <Tooltip title={selectionMode ? 'Exit selection' : 'Select multiple'}>
+            <IconButton
+              onClick={onToggleSelectionMode}
+              color={selectionMode ? 'primary' : 'default'}
+              aria-pressed={selectionMode}
+              aria-label="Select multiple"
+            >
+              <DoneAllIcon />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Stack>
+
+      {resultCount !== undefined && !isMobile && (
+        <Typography variant="body2" color="text.secondary" sx={{ ml: 'auto' }}>
+          {resultCount} manga
+        </Typography>
+      )}
+
+      {/* Category filter popover */}
+      <Popover
+        open={Boolean(filterAnchor)}
+        anchorEl={filterAnchor}
+        onClose={() => setFilterAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{ paper: { sx: { p: 2, mt: 1, width: 340, maxWidth: '92vw' } } }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+          <Typography variant="subtitle2" sx={{ flex: 1 }}>
+            Show categories
+          </Typography>
+          {filterOptions.length > 0 && (
+            <Button size="small" onClick={() => setFilterOptions([])}>
+              Clear
+            </Button>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {(catOptions ?? []).map((cat) => {
+            const on = isFiltered(cat.value);
+            const color = cat.color || theme.palette.primary.main;
+            return (
+              <Chip
+                key={cat.value}
+                label={cat.label}
+                onClick={() => toggleFilter(cat)}
+                aria-pressed={on}
+                icon={on ? <CheckIcon /> : undefined}
+                variant="outlined"
+                sx={{
+                  borderColor: on ? color : 'divider',
+                  bgcolor: on ? alpha(color, 0.18) : 'transparent',
+                  color: on ? 'text.primary' : 'text.secondary',
+                  '& .MuiChip-icon': { color },
+                  '&:hover': { bgcolor: alpha(color, on ? 0.26 : 0.1) },
+                }}
+              />
+            );
+          })}
+          {!catOptions?.length && (
+            <Typography variant="body2" color="text.secondary">
+              No categories yet.
+            </Typography>
+          )}
+        </Box>
       </Popover>
+
+      {/* Sort menu */}
+      <Menu
+        anchorEl={sortAnchor}
+        open={Boolean(sortAnchor)}
+        onClose={() => setSortAnchor(null)}
+        slotProps={{ paper: { sx: { mt: 1 } } }}
+      >
+        {sortOptions.map((opt) => {
+          const active = opt.value === currentSort.value;
+          return (
+            <MenuItem
+              key={opt.value}
+              selected={active}
+              onClick={() => {
+                setSortSelection(opt);
+                setSortAnchor(null);
+              }}
+            >
+              <ListItemIcon>{active && <CheckIcon fontSize="small" />}</ListItemIcon>
+              <ListItemText>{opt.label}</ListItemText>
+            </MenuItem>
+          );
+        })}
+      </Menu>
     </Box>
   );
 };

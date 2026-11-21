@@ -1,7 +1,10 @@
 import Box from '@mui/material/Box';
 import FriendIncommingCard from '../../../components/friends/FriendIncommingCard';
 import { fetchPath } from '../../../vars';
-import { toast } from 'react-toastify';
+import FriendCardSkeleton from '../../../components/friends/FriendCardSkeleton';
+import { friendGridSx } from '../../../components/friends/FriendCardShell';
+import FriendsEmptyState from '../../../components/friends/FriendsEmptyState';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import { useQuery } from '@tanstack/react-query';
 import { friend } from '../../../types';
 
@@ -29,20 +32,30 @@ export default function IncommingFriendsPanel() {
     staleTime: 20 * 1000,
   });
 
-  if (isLoading || isError || !data) return <div />;
+  if (isLoading)
+    return (
+      <Box sx={friendGridSx}>
+        {Array.from({ length: 3 }).map((_, i) => (
+          <FriendCardSkeleton key={i} />
+        ))}
+      </Box>
+    );
+  if (isError || !data) return <div />;
+
+  if (data.data.length === 0)
+    return (
+      <FriendsEmptyState
+        icon={<InboxOutlinedIcon />}
+        title="No incoming requests"
+        body="When someone sends you a friend request, it'll show up here."
+      />
+    );
+
   return (
-    <Box
-      sx={{
-        width: 'maxWidth',
-        height: 'maxHeight',
-        display: 'flex',
-        justifyContent: 'center',
-        justifyItems: 'center',
-        gap: 1,
-      }}
-    >
-      {data?.data.map((friend) => (
+    <Box sx={friendGridSx}>
+      {data.data.map((friend) => (
         <FriendIncommingCard
+          key={friend.friendId}
           userId={friend.userID}
           userName={friend.userName}
           imgUrl={friend.imageURl}

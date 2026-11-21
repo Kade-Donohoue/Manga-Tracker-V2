@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import Select, { StylesConfig } from 'react-select';
-import { Box, Button, Typography } from '@mui/material';
+import { Alert, Box, Button, TextField } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUserCategories } from '../../../hooks/useUserCategories';
 import { dropdownOption } from '../../../types';
-import { customStyles } from '../../../styled/index';
+import { OptionSelect } from '../../../components/inputs/OptionSelect';
 import { submitManga } from '../../../utils'; // <-- use shared function
 
 export default function AddMangaTab() {
@@ -76,57 +75,44 @@ export default function AddMangaTab() {
   };
 
   return (
-    <Box sx={{ width: '100%', p: 2 }}>
-      <Typography sx={{ variant: 'h6', mb: 1 }}>Enter Manga URL(s)</Typography>
-
-      <input
+    <Box
+      sx={{ width: '100%', maxWidth: 720, p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}
+    >
+      <TextField
         id="chapURL"
-        type="text"
+        label="Manga URL(s)"
         value={urls}
         onChange={(e) => setUrls(e.target.value)}
-        placeholder="https://mangaURL1.com/chapter,https://mangaURL2.com/chapter"
-        style={{
-          width: '100%',
-          padding: '12px 20px',
-          marginBottom: '8px',
-          borderRadius: '4px',
-          boxSizing: 'border-box',
-        }}
+        placeholder="https://mangaURL1.com/chapter, https://mangaURL2.com/chapter"
+        helperText="Separate multiple links with commas."
+        fullWidth
+        multiline
+        minRows={2}
       />
 
-      <Box sx={{ mb: 2 }}>
-        <Typography>Choose a Category:</Typography>
-        <Select
-          value={selectedCat}
-          onChange={setSelectedCat}
-          options={catOptions}
-          styles={customStyles as StylesConfig<dropdownOption, false>}
-          isSearchable={false}
-        />
-      </Box>
+      <OptionSelect
+        label="Category"
+        value={selectedCat}
+        onChange={setSelectedCat}
+        options={catOptions}
+      />
 
       {errorMessages.length > 0 && (
-        <Box sx={{ color: 'error.main', mb: 2 }}>
+        <Alert severity="error">
           {errorMessages.map((msg, i) => (
             <div key={i}>{msg}</div>
           ))}
-        </Box>
+        </Alert>
       )}
 
       <Button
         variant="contained"
-        color="primary"
+        size="large"
         onClick={handleAddManga}
-        sx={{
-          width: '100%',
-          padding: '14px 20px',
-          borderRadius: '4px',
-          backgroundColor: '#22346e',
-          '&:hover': { backgroundColor: '#273e89' },
-        }}
         disabled={isLoading}
+        sx={{ alignSelf: 'flex-start', px: 4 }}
       >
-        {isLoading ? 'Loading...' : 'Add Manga!'}
+        {isLoading ? 'Adding…' : 'Add manga'}
       </Button>
     </Box>
   );

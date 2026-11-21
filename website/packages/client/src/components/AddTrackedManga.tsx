@@ -1,16 +1,14 @@
 import React, { useState } from 'react';
 import { dropdownOption } from '../types';
-import CancelIcon from '@mui/icons-material/Cancel';
-import Select, { StylesConfig } from 'react-select';
 import { toast } from 'react-toastify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUserCategories } from '../hooks/useUserCategories';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
+import Typography from '@mui/material/Typography';
+import AppDialog from './AppDialog';
+import { OptionSelect, SearchSelect } from './inputs/OptionSelect';
 
 interface ChangeChapterModalProps {
   open: boolean;
@@ -24,39 +22,6 @@ interface ChangeChapterModalProps {
   } | null;
   friendId: string;
 }
-
-const modalStyle = {
-  position: 'absolute',
-  top: '50%',
-  left: '50%',
-  transform: 'translate(-50%, -50%)',
-  bgcolor: '#1f1f1f',
-  border: '2px solid #000',
-  borderRadius: '8px',
-  boxShadow: '24',
-  p: 4,
-};
-
-const customStyles = {
-  control: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: '#fff',
-  }),
-  singleValue: (base: any, { data }: any) => ({
-    ...base,
-    color: data.color || 'white',
-  }),
-  menu: (base: any) => ({
-    ...base,
-    backgroundColor: '#2e2e2e',
-    color: 'white',
-  }),
-  option: (base: any, { data }: any) => ({
-    ...base,
-    color: data.color || 'white', // Apply color to options
-  }),
-};
 
 export default function AddTrackedManga({
   open,
@@ -152,64 +117,54 @@ export default function AddTrackedManga({
     }
   };
 
+  const chapterOptions = React.useMemo(
+    () =>
+      (manga?.chapterTextList ?? '')
+        .split(',')
+        .filter(Boolean)
+        .reverse()
+        .map((text) => ({ value: text, label: text })),
+    [manga?.chapterTextList]
+  );
+
   if (!manga) return null;
 
-  console.log(manga?.chapterTextList);
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="chap-modal-title"
-      aria-describedby="chap-modal-description"
+      title={manga.mangaName}
+      subtitle="Select the last chapter you've read"
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={() => {
+              addExistingManga();
+              onClose();
+            }}
+            variant="contained"
+          >
+            Add to library
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <h1 style={{ color: 'white' }}>{manga.mangaName}</h1>
-        <h2 id="chap-modal-title" style={{ color: 'white' }}>
-          Select the Last Chapter You’ve Read
-        </h2>
-        Chapter:
-        <Select
-          name="chap"
-          id="chap"
-          className="chapSelect"
-          value={newChapter}
-          onChange={setChapter}
-          options={manga?.chapterTextList
-            .split(',')
-            .reverse()
-            .map((text) => ({ value: text, label: text }))}
-          styles={customStyles}
-        />
-        Category:
-        <Select
-          name="categories"
-          id="cat-select"
-          className="catSelect"
-          value={selectedCat}
-          onChange={(e) => setSelectedCat(e)}
-          options={catOptions}
-          styles={customStyles as StylesConfig<dropdownOption, false>}
-          isSearchable={false}
-        />
-        <Button
-          onClick={() => {
-            addExistingManga();
-            onClose();
-          }}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mt: 2 }}
-        >
-          Submit
-        </Button>
-        <SvgIcon
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 10, right: 10, cursor: 'pointer' }}
-        >
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <SearchSelect
+        id="chap"
+        label="Chapter"
+        value={newChapter}
+        onChange={setChapter}
+        options={chapterOptions}
+      />
+      <OptionSelect
+        id="cat-select"
+        label="Category"
+        value={selectedCat}
+        onChange={setSelectedCat}
+        options={catOptions}
+        loading={isLoadingCats}
+      />
+    </AppDialog>
   );
 }
