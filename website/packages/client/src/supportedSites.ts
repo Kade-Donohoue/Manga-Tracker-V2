@@ -25,3 +25,19 @@ export function isMangaUrl(url: string): boolean {
     return false;
   }
 }
+
+/**
+ * Display name of the site a manga URL belongs to: the supported-site name when the host
+ * matches, otherwise the bare hostname (e.g. older manga from since-removed sites).
+ */
+export function siteNameForUrl(url: string | null | undefined): string {
+  if (!url) return 'Unknown';
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return 'Unknown';
+  }
+  const site = supportedSites.find((s) => s.hosts.some((h) => host.includes(h)));
+  return site?.name ?? host.replace(/^www\./, '');
+}

@@ -7,6 +7,7 @@ import { useScrollHandler } from '../../hooks/useScrollHandler';
 
 import { checkFilter } from '../../utils';
 import { fetchPath } from '../../vars';
+import { siteNameForUrl } from '../../supportedSites';
 
 import SkeletonCard from '../../components/viewTracked/skeletonCard';
 import ModalManager from '../../components/viewTracked/modalManager';
@@ -65,6 +66,14 @@ export default function Tracked() {
     return stored ? JSON.parse(stored) : sortOptions[0];
   });
   const [currentSearch, setSearch] = useState<string>('');
+  const [siteFilter, setSiteFilter] = useState<string[]>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('siteFilter') ?? '[]');
+      return Array.isArray(stored) ? stored : [];
+    } catch {
+      return [];
+    }
+  });
   const [unreadChecked, setUnreadChecked] = useState<boolean>(() => {
     const stored = localStorage.getItem('unreadChecked');
     return stored ? JSON.parse(stored) : false;
@@ -84,6 +93,28 @@ export default function Tracked() {
   React.useEffect(() => {
     localStorage.setItem('unreadChecked', JSON.stringify(unreadChecked));
   }, [unreadChecked]);
+  React.useEffect(() => {
+    localStorage.setItem('siteFilter', JSON.stringify(siteFilter));
+  }, [siteFilter]);
+
+  // Sites present in the library, with how many manga come from each
+  const siteOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    mangaInfo?.forEach((m) => {
+      const name = siteNameForUrl(m.urlBase);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    });
+    return [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [mangaInfo]);
+
+  // Ignore saved site filters for sites no longer in the library, so nothing is hidden by a
+  // filter the user can't see or clear
+  const activeSiteFilter = useMemo(
+    () => siteFilter.filter((name) => siteOptions.some((o) => o.name === name)),
+    [siteFilter, siteOptions]
+  );
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -105,8 +136,10 @@ export default function Tracked() {
   const mangaList = useMemo(() => {
     if (!mangaInfo) return [];
 
-    let rawList = Array.from(mangaInfo.values()).filter((manga) =>
-      checkFilter(manga, filterOptions, unreadChecked)
+    let rawList = Array.from(mangaInfo.values()).filter(
+      (manga) =>
+        checkFilter(manga, filterOptions, unreadChecked) &&
+        (activeSiteFilter.length === 0 || activeSiteFilter.includes(siteNameForUrl(manga.urlBase)))
     );
 
     // Filter by search using Fuse.js
@@ -148,7 +181,7 @@ export default function Tracked() {
 
       return 0;
     });
-  }, [mangaInfo, sortSelection, currentSearch, filterOptions, unreadChecked]);
+  }, [mangaInfo, sortSelection, currentSearch, filterOptions, unreadChecked, activeSiteFilter]);
 
   const { showScrollButton, atBottom } = useScrollHandler(containerRef, [mangaList]);
 
@@ -211,6 +244,9 @@ export default function Tracked() {
       unreadChecked={unreadChecked}
       setUnreadChecked={setUnreadChecked}
       catOptions={catOptions}
+      siteOptions={siteOptions}
+      siteFilter={activeSiteFilter}
+      setSiteFilter={setSiteFilter}
       resultCount={mangaInfo ? mangaList.length : undefined}
       selectionMode={selectionMode}
       onToggleSelectionMode={() => (selectionMode ? clearSelection() : setSelectionMode(true))}
@@ -232,7 +268,11 @@ export default function Tracked() {
     );
   }
 
-  const hasFilters = filterOptions.length > 0 || unreadChecked || currentSearch.trim() !== '';
+  const hasFilters =
+    filterOptions.length > 0 ||
+    activeSiteFilter.length > 0 ||
+    unreadChecked ||
+    currentSearch.trim() !== '';
   const libraryEmpty = mangaInfo.size === 0;
   const selectionBarOpen = selectionMode && selectedMangaIds.size > 0;
   const fabBottom = isMobile ? BOTTOM_NAV_HEIGHT + 16 : 24;
@@ -304,6 +344,7 @@ export default function Tracked() {
                 onClick={() => {
                   setSearch('');
                   setFilterOptions([]);
+                  setSiteFilter([]);
                   setUnreadChecked(false);
                 }}
               >

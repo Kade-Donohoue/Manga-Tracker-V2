@@ -52,6 +52,10 @@ interface MangaControlsProps {
   unreadChecked: boolean;
   setUnreadChecked: (val: boolean) => void;
   catOptions: dropdownOption[] | undefined;
+  /** Sites present in the library, with manga counts */
+  siteOptions?: { name: string; count: number }[];
+  siteFilter?: string[];
+  setSiteFilter?: (sites: string[]) => void;
   /** Number of manga shown after filtering; hidden while loading. */
   resultCount?: number;
   selectionMode?: boolean;
@@ -68,6 +72,9 @@ const MangaControls: React.FC<MangaControlsProps> = ({
   unreadChecked,
   setUnreadChecked,
   catOptions,
+  siteOptions = [],
+  siteFilter = [],
+  setSiteFilter,
   resultCount,
   selectionMode,
   onToggleSelectionMode,
@@ -86,6 +93,13 @@ const MangaControls: React.FC<MangaControlsProps> = ({
         ? filterOptions.filter((f) => f.value !== cat.value)
         : [...filterOptions, cat]
     );
+
+  const toggleSite = (name: string) =>
+    setSiteFilter?.(
+      siteFilter.includes(name) ? siteFilter.filter((n) => n !== name) : [...siteFilter, name]
+    );
+  // Categories count toward the badge only when they live in the popover
+  const activeFilterCount = (inlineFiltersEnabled ? 0 : filterOptions.length) + siteFilter.length;
 
   const currentSort = sortOptions.find((o) => o.value === sortSelection?.value) ?? sortOptions[0];
 
@@ -150,15 +164,13 @@ const MangaControls: React.FC<MangaControlsProps> = ({
           aria-pressed={unreadChecked}
         />
 
-        {!inlineFiltersEnabled && (
-          <Button
-            color={filterOptions.length ? 'primary' : 'inherit'}
-            startIcon={<FilterListIcon />}
-            onClick={(e) => setFilterAnchor(e.currentTarget)}
-          >
-            {filterOptions.length ? `Categories (${filterOptions.length})` : 'Categories'}
-          </Button>
-        )}
+        <Button
+          color={activeFilterCount ? 'primary' : 'inherit'}
+          startIcon={<FilterListIcon />}
+          onClick={(e) => setFilterAnchor(e.currentTarget)}
+        >
+          {activeFilterCount ? `Filter (${activeFilterCount})` : 'Filter'}
+        </Button>
 
         {isMobile ? (
           <Tooltip title={`Sort: ${currentSort.label}`}>
@@ -196,49 +208,56 @@ const MangaControls: React.FC<MangaControlsProps> = ({
         </Typography>
       )}
 
-      {/* Category filter popover */}
+      {/* Filter popover: categories (unless shown inline) and sites */}
       <Popover
         open={Boolean(filterAnchor)}
         anchorEl={filterAnchor}
         onClose={() => setFilterAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { p: 2, mt: 1, width: 340, maxWidth: '92vw' } } }}
+        slotProps={{ paper: { sx: { p: 2, mt: 1, width: 360, maxWidth: '92vw' } } }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
-          <Typography variant="subtitle2" sx={{ flex: 1 }}>
-            Show categories
-          </Typography>
-          {filterOptions.length > 0 && (
-            <Button size="small" onClick={() => setFilterOptions([])}>
-              Clear
-            </Button>
-          )}
-        </Box>
+        {!inlineFiltersEnabled && (
+          <Box sx={{ mb: 2.5 }}>
+            <FilterSectionHeader
+              title="Categories"
+              onClear={filterOptions.length > 0 ? () => setFilterOptions([]) : undefined}
+            />
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+              {(catOptions ?? []).map((cat) => (
+                <FilterChip
+                  key={cat.value}
+                  label={cat.label}
+                  color={cat.color || theme.palette.primary.main}
+                  on={isFiltered(cat.value)}
+                  onClick={() => toggleFilter(cat)}
+                />
+              ))}
+              {!catOptions?.length && (
+                <Typography variant="body2" color="text.secondary">
+                  No categories yet.
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        )}
+
+        <FilterSectionHeader
+          title="Sites"
+          onClear={siteFilter.length > 0 ? () => setSiteFilter?.([]) : undefined}
+        />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-          {(catOptions ?? []).map((cat) => {
-            const on = isFiltered(cat.value);
-            const color = cat.color || theme.palette.primary.main;
-            return (
-              <Chip
-                key={cat.value}
-                label={cat.label}
-                onClick={() => toggleFilter(cat)}
-                aria-pressed={on}
-                icon={on ? <CheckIcon /> : undefined}
-                variant="outlined"
-                sx={{
-                  borderColor: on ? color : 'divider',
-                  bgcolor: on ? alpha(color, 0.18) : 'transparent',
-                  color: on ? 'text.primary' : 'text.secondary',
-                  '& .MuiChip-icon': { color },
-                  '&:hover': { bgcolor: alpha(color, on ? 0.26 : 0.1) },
-                }}
-              />
-            );
-          })}
-          {!catOptions?.length && (
+          {siteOptions.map((site) => (
+            <FilterChip
+              key={site.name}
+              label={`${site.name} · ${site.count}`}
+              color={theme.palette.primary.main}
+              on={siteFilter.includes(site.name)}
+              onClick={() => toggleSite(site.name)}
+            />
+          ))}
+          {siteOptions.length === 0 && (
             <Typography variant="body2" color="text.secondary">
-              No categories yet.
+              No manga yet.
             </Typography>
           )}
         </Box>
@@ -271,5 +290,49 @@ const MangaControls: React.FC<MangaControlsProps> = ({
     </Box>
   );
 };
+
+function FilterSectionHeader({ title, onClear }: { title: string; onClear?: () => void }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', mb: 1, minHeight: 30 }}>
+      <Typography variant="subtitle2" sx={{ flex: 1 }}>
+        {title}
+      </Typography>
+      {onClear && (
+        <Button size="small" onClick={onClear}>
+          Clear
+        </Button>
+      )}
+    </Box>
+  );
+}
+
+function FilterChip({
+  label,
+  color,
+  on,
+  onClick,
+}: {
+  label: string;
+  color: string;
+  on: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Chip
+      label={label}
+      onClick={onClick}
+      aria-pressed={on}
+      icon={on ? <CheckIcon /> : undefined}
+      variant="outlined"
+      sx={{
+        borderColor: on ? color : 'divider',
+        bgcolor: on ? alpha(color, 0.18) : 'transparent',
+        color: on ? 'text.primary' : 'text.secondary',
+        '& .MuiChip-icon': { color },
+        '&:hover': { bgcolor: alpha(color, on ? 0.26 : 0.1) },
+      }}
+    />
+  );
+}
 
 export default MangaControls;
