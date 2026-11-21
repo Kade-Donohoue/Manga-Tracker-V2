@@ -31,7 +31,6 @@ import AppDialog from '../AppDialog';
 import { useUISetting } from '../../hooks/useUiSetting';
 import { useUserCategories } from '../../hooks/useUserCategories';
 
-
 interface SeriesModalProps {
   open: boolean;
   manga: mangaDetails | null;
@@ -75,6 +74,23 @@ const fetchFriendsData = async (
   return data.friendData;
 };
 
+const listScrolls = (list: HTMLElement) => list.scrollHeight > list.clientHeight + 1;
+
+/** Bring a chapter row to the middle of the list without scrolling the whole dialog when avoidable. */
+function centerInList(list: HTMLElement | null, url: string | undefined) {
+  if (!list || !url) return;
+  const row = list.querySelector<HTMLElement>(`[data-url="${CSS.escape(url)}"]`);
+  if (!row) return;
+  if (listScrolls(list)) {
+    list.scrollTo({
+      top: row.offsetTop - list.clientHeight / 2 + row.clientHeight / 2,
+      behavior: 'smooth',
+    });
+  } else {
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
 const SeriesModal: React.FC<SeriesModalProps> = ({
   open,
   manga,
@@ -108,20 +124,16 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   const currentChapterUrl = manga ? manga.urlBase + manga.slugList[manga.currentIndex] : '';
 
   useEffect(() => {
-    if (open && manga) {
-      const timer = setTimeout(() => {
-        if (listRef.current) {
-          const currentChapterElement = listRef.current.querySelector(
-            `[data-url="${currentChapterUrl}"]`
-          );
-          if (currentChapterElement) {
-            currentChapterElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        }
-      }, 100);
-
-      return () => clearTimeout(timer);
-    }
+    if (!open || !manga) return;
+    const timer = setTimeout(() => {
+      const list = listRef.current;
+      if (!list) return;
+      // Only auto-scroll when it won't move the rest of the dialog: either the list scrolls
+      // on its own, or the user is on the dedicated Chapters tab.
+      if (listScrolls(list)) centerInList(list, currentChapterUrl);
+      else if (layout === 'banner' && tab === 1) centerInList(list, currentChapterUrl);
+    }, 100);
+    return () => clearTimeout(timer);
   }, [currentChapterUrl, open, manga, tab, layout]);
 
   const friends = useQuery<
@@ -154,11 +166,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     window.open(url, '_blank');
   };
 
-  const scrollToChapter = (url: string | undefined) => {
-    if (!url) return;
-    const targetElement = listRef.current?.querySelector(`[data-url="${url}"]`);
-    targetElement?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
+  const scrollToChapter = (url: string | undefined) => centerInList(listRef.current, url);
 
   const isChapterRead = (chapterKey: number) => chapterKey <= manga.currentIndex;
 
@@ -382,6 +390,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
         dense
         sx={{
           mt: 1,
+          position: 'relative',
           maxHeight,
           overflowY: maxHeight ? { sm: 'auto' } : undefined,
           border: 1,

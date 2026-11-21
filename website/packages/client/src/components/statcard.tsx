@@ -12,7 +12,8 @@ import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import SpeedIcon from '@mui/icons-material/Speed';
 
-const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const fmt = (n: number, decimals = 0) =>
+  n.toLocaleString(undefined, { maximumFractionDigits: decimals });
 
 /** Responsive grid for StatCards: 2 columns on phones, as many as fit above that. */
 export function StatGrid({ children }: { children: React.ReactNode }) {
@@ -38,12 +39,15 @@ export const StatCard = ({
   compareValue,
   icon,
   compareLabel = 'vs prior',
+  decimals = 0,
 }: {
   label: string;
   value: number | null;
   compareValue?: number | null;
   icon?: React.ReactNode;
   compareLabel?: string;
+  /** Max decimal places; counts are whole numbers, averages may use 1–2. */
+  decimals?: number;
 }) => {
   const hasValue = typeof value === 'number';
   const hasCompare = hasValue && typeof compareValue === 'number' && compareValue !== value;
@@ -75,7 +79,7 @@ export const StatCard = ({
         component="div"
         sx={{ fontSize: { xs: '1.5rem', sm: '1.9rem' }, fontWeight: 700, lineHeight: 1.15 }}
       >
-        {hasValue ? fmt(value!) : <Skeleton variant="text" width="60%" />}
+        {hasValue ? fmt(value!, decimals) : <Skeleton variant="text" width="60%" />}
       </Typography>
 
       {hasCompare && (
@@ -94,7 +98,7 @@ export const StatCard = ({
           )}
           <Typography variant="caption" sx={{ fontWeight: 600 }}>
             {isUp ? '+' : ''}
-            {fmt(diff)}
+            {fmt(diff, decimals)}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {compareLabel}
@@ -145,6 +149,7 @@ export function UserStatCards({ stats }: { stats: Partial<UserStats> | null | un
         value={v(stats?.averagePerDay)}
         compareValue={v(stats?.priorAveragePerDay)}
         compareLabel="vs last period"
+        decimals={1}
       />
     </StatGrid>
   );
