@@ -251,6 +251,8 @@ export const userRequests = sqliteTable(
     type: text('type', {
       enum: ['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites'],
     }).notNull(),
+    /** A chapter URL the user gave (e.g. after the site changed the manga's link) */
+    chapterUrl: text('chapterUrl'),
     submittedTime: integer('submittedTime').notNull(),
     completedTime: integer('completedTime'),
     status: text('status', {

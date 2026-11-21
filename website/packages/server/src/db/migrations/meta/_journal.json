@@ -57,6 +57,13 @@
       "when": 1789434396185,
       "tag": "0007_acoustic_famine",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1794787325136,
+      "tag": "0008_lovely_tarantula",
+      "breakpoints": true
     }
   ]
 }

@@ -11,9 +11,15 @@ import {
 import { createRouter } from '@/lib/create-app';
 import { requireAuth } from '@/middlewares/require-auth';
 import { requireAdmin } from '@/middlewares/require-admin';
-import { desc, eq, inArray, max, sql } from 'drizzle-orm';
+import { desc, eq, inArray, max, or, sql } from 'drizzle-orm';
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { zValidator } from '@hono/zod-validator';
-import { newMangaSchama, saveImageSchema, updateDataSchema } from '@/schemas/zodSchemas';
+import {
+  newMangaSchama,
+  refetchMangaSchema,
+  saveImageSchema,
+  updateDataSchema,
+} from '@/schemas/zodSchemas';
 import { chunkArray, chunkByEstimatedSize, estimateRowSize } from '@/utils';
 
 const adminRouter = createRouter();
@@ -346,6 +352,129 @@ adminRouter.post('/enableAltStatCalc/:mangaId', async (c) => {
   }
 
   return c.json({ message: 'Alt stat calculation enabled', updatedManga: updateResult[0] }, 200);
+});
+
+// ---- Correcting manga data (admin page) ------------------------------------------------------
+// Sites sometimes re-id a manga, which breaks its stored URLs. The admin finds the manga, gives a
+// working chapter URL, and the puppeteer server re-scrapes everything (URL base, chapters,
+// sourceId, cover) from it. Nothing is written until that refetch succeeds.
+
+const adminMangaFields = {
+  mangaId: mangaData.mangaId,
+  mangaName: mangaData.mangaName,
+  urlBase: mangaData.urlBase,
+  slugList: mangaData.slugList,
+  source: mangaData.source,
+  sourceId: mangaData.sourceId,
+  updateTime: mangaData.updateTime,
+};
+
+function toAdminManga(row: { slugList: string } & Record<string, unknown>) {
+  const { slugList, ...rest } = row;
+  const slugs = slugList.split(',').map((slug) => slug.trim());
+  const firstSlug = slugs[0] ?? '';
+  return {
+    ...rest,
+    firstSlug,
+    firstChapterUrl: `${rest.urlBase ?? ''}${firstSlug}`,
+    chapterCount: slugs.filter(Boolean).length,
+  };
+}
+
+/** Find manga by id, name, URL or sourceId. */
+adminRouter.get('/searchManga', async (c) => {
+  const db = createDb(c.env);
+  const q = (c.req.query('q') ?? '').trim();
+  if (q.length < 2) return c.json({ data: [] });
+
+  const pattern = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const likeEscaped = (column: AnySQLiteColumn) => sql`${column} LIKE ${pattern} ESCAPE '\\'`;
+
+  const rows = await db
+    .select(adminMangaFields)
+    .from(mangaData)
+    .where(
+      or(
+        eq(mangaData.mangaId, q),
+        eq(mangaData.sourceId, q),
+        likeEscaped(mangaData.mangaName),
+        likeEscaped(mangaData.urlBase)
+      )
+    )
+    .limit(25)
+    .all();
+
+  return c.json({ data: rows.map(toAdminManga) });
+});
+
+adminRouter.get('/adminManga/:mangaId', async (c) => {
+  const db = createDb(c.env);
+  const row = await db
+    .select(adminMangaFields)
+    .from(mangaData)
+    .where(eq(mangaData.mangaId, c.req.param('mangaId')))
+    .get();
+
+  if (!row) return c.json({ error: 'Manga not found' }, 404);
+  return c.json({ data: toAdminManga(row) });
+});
+
+/** Queue a full refetch from a chapter URL; returns a job id for refetchStatus. */
+adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async (c) => {
+  const db = createDb(c.env);
+  const { mangaId, url } = c.req.valid('json');
+
+  const manga = await db
+    .select({
+      mangaName: mangaData.mangaName,
+      slugList: mangaData.slugList,
+      specialFetchData: mangaData.specialFetchData,
+    })
+    .from(mangaData)
+    .where(eq(mangaData.mangaId, mangaId))
+    .get();
+  if (!manga) return c.json({ message: 'Manga not found' }, 404);
+
+  let resp: Response;
+  try {
+    resp = await fetch(`${c.env.PUPPETEER_SERVER}/refetchManga`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pass: c.env.SERVER_PASSWORD,
+        mangaId,
+        url,
+        mangaName: manga.mangaName,
+        oldSlugList: manga.slugList,
+        specialFetchData: manga.specialFetchData,
+      }),
+    });
+  } catch (err) {
+    console.error('refetchManga: puppeteer server unreachable', err);
+    return c.json({ message: 'The scraping server is unreachable' }, 502);
+  }
+
+  const body: any = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
+  }
+
+  return c.json({ jobId: body.jobId, site: body.site, url });
+});
+
+adminRouter.get('/refetchStatus/:jobId', async (c) => {
+  const jobId = encodeURIComponent(c.req.param('jobId'));
+  try {
+    const resp = await fetch(
+      `${c.env.PUPPETEER_SERVER}/refetchStatus?jobId=${jobId}&pass=${encodeURIComponent(c.env.SERVER_PASSWORD)}`
+    );
+    const body: any = await resp.json().catch(() => ({}));
+    if (!resp.ok) return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
+    return c.json(body);
+  } catch (err) {
+    console.error('refetchStatus: puppeteer server unreachable', err);
+    return c.json({ message: 'The scraping server is unreachable' }, 502);
+  }
 });
 
 export default adminRouter;

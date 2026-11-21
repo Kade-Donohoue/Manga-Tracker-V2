@@ -163,7 +163,7 @@ addRouter.post('/recomended', zValidator('json', addRecomendedSchema), async (c)
 addRouter.post('/request', zValidator('json', addUserRequestSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
-  const { mangaIds, type, notes } = c.req.valid('json');
+  const { mangaIds, type, notes, chapterUrl } = c.req.valid('json');
 
   if (!mangaIds?.length) {
     return new Response(JSON.stringify({ message: 'No mangaIds provided' }), { status: 400 });
@@ -177,6 +177,7 @@ addRouter.post('/request', zValidator('json', addUserRequestSchema), async (c) =
     submittedTime: number;
     status: 'pending';
     notes?: string;
+    chapterUrl?: string;
   }> = mangaIds.map((mangaId) => ({
     requestID: crypto.randomUUID(),
     userID: currentUser.id,
@@ -184,7 +185,8 @@ addRouter.post('/request', zValidator('json', addUserRequestSchema), async (c) =
     type,
     submittedTime: Date.now(),
     status: 'pending',
-    notes,
+    notes: notes || undefined,
+    chapterUrl,
   }));
 
   const insertResult = await db.insert(userRequests).values(rows).run();

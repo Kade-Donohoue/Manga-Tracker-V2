@@ -25,6 +25,84 @@ export function startAutoUpdate() {
     setInterval(updateAllManga, config.updateSettings.updateDelay);
 }
 
+/** Parent jobs of auto updates and admin refetches (the 'auto-update' worker below). */
+export const updateParentQueue = new Queue('auto-update', { connection });
+
+export type RefetchRequest = {
+  mangaId: string;
+  /** First chapter URL to scrape from (urlBase + first slug, as corrected by an admin) */
+  url: string;
+  mangaName: string;
+  /** Current slug list, used to work out how many chapters are new */
+  oldSlugList: string;
+  specialFetchData?: any;
+};
+
+/**
+ * Full refetch of one manga, started from the admin page: re-scrapes the chapter list and cover
+ * from `url`, and always writes the result (including sourceId/source, which change when a site
+ * re-ids a manga). Reuses the auto-update pipeline; returns the parent job id for status checks.
+ */
+export async function refetchManga(req: RefetchRequest) {
+  const siteResult = resolveSiteForUrl(req.url);
+  if (siteResult.ok === false) {
+    // A hostname mismatch only names whichever site was checked; say what it means instead
+    const reason = siteResult.error.reason;
+    return {
+      ok: false as const,
+      error: reason.startsWith('Hostname') ? 'No supported site matches this URL' : reason,
+    };
+  }
+
+  const site = siteResult.site;
+  const flow = await flowProducer.add({
+    name: `Admin Refetch: ${req.mangaName || req.mangaId}`,
+    queueName: 'auto-update',
+    data: { total: 1, force: true, updateStaticValues: true, mangaId: req.mangaId },
+    opts: { removeOnComplete: 100, removeOnFail: 100 },
+    children: [
+      {
+        name: `Admin Refetch: ${req.mangaId}`,
+        queueName: site.queue.name,
+        data: {
+          type: site.name,
+          url: req.url,
+          mangaId: req.mangaId,
+          getIcon: true,
+          update: true,
+          oldSlugList: req.oldSlugList,
+          coverIndexes: [],
+          maxSavedAt: '',
+          specialFetchData: req.specialFetchData,
+          mangaName: req.mangaName,
+        },
+        opts: {
+          priority: 1,
+          removeOnComplete: 100,
+          removeOnFail: 100,
+          failParentOnFailure: false,
+          // Keep the failure so the parent can report why (removeDependencyOnFailure drops it)
+          ignoreDependencyOnFailure: true,
+          attempts: 2,
+        },
+      },
+    ],
+  });
+
+  return { ok: true as const, jobId: flow.job.id as string, site: site.name };
+}
+
+/** State of a refetch started with refetchManga. */
+export async function getRefetchStatus(jobId: string) {
+  const job = await updateParentQueue.getJob(jobId);
+  if (!job) return { state: 'unknown' as const };
+
+  const state = await job.getState();
+  if (state === 'completed') return { state, result: job.returnvalue };
+  if (state === 'failed') return { state, error: job.failedReason || 'Refetch failed' };
+  return { state: 'processing' as const, detail: state };
+}
+
 async function updateAllManga() {
   const date = new Date();
 
@@ -203,6 +281,15 @@ new Worker(
 
     const totalFailedCount = job.data.total - results.length;
 
+    // Admin refetch (refetchManga): one manga, so a failed scrape fails the whole job with its reason
+    const force: boolean = job.data.force === true;
+    if (force && results.length === 0) {
+      const failures = await job.getIgnoredChildrenFailures();
+      const reason = Object.values(failures)[0] || 'Fetching the manga failed';
+      await log(`Refetch failed: ${reason}`);
+      throw new Error(String(reason).replace(/^Error:\s*/, '').replace(/^Manga:\s*/, ''));
+    }
+
     await log(`Child jobs complete: ${results.length} successful, ${totalFailedCount} failed`);
 
     await updateProgress({
@@ -261,15 +348,19 @@ new Worker(
           .map((s) => s.trim())
           .filter(Boolean);
 
-        const newChapters = newSlugs.filter((slug: string) => !oldSlugs.includes(slug));
+        // A forced refetch usually follows the site re-iding the manga, so every slug looks new;
+        // count by list length instead so the chapter stats aren't inflated
+        const newChapterCount = force
+          ? Math.max(0, newSlugs.length - oldSlugs.length)
+          : newSlugs.filter((slug: string) => !oldSlugs.includes(slug)).length;
 
-        totalNewChapters += newChapters.length;
+        totalNewChapters += newChapterCount;
 
         return {
           ...rest,
           mangaId,
           oldSlugList,
-          newChapterCount: newChapters.length,
+          newChapterCount,
         };
       }
     );
@@ -280,7 +371,7 @@ new Worker(
     }));
 
     const updatesWithNewChapters = updateData.filter(
-      (d) => config.updateSettings.forceUpdateManga || d.newChapterCount > 0
+      (d) => force || config.updateSettings.forceUpdateManga || d.newChapterCount > 0
     );
 
     await log(`Processed results: ${updatesWithNewChapters.length} manga need database updates`);
@@ -307,7 +398,7 @@ new Worker(
         },
         body: JSON.stringify({
           newData: updatesWithNewChapters,
-          updateStaticValues: config.updateSettings.updateStaticValues,
+          updateStaticValues: job.data.updateStaticValues ?? config.updateSettings.updateStaticValues,
         }),
       }
     );
@@ -319,7 +410,10 @@ new Worker(
         await sendNotif(`Failed to send update Data!`, `Error ${resp.status}:${resp.statusText}`);
       }
 
-      console.warn(await resp.text());
+      const body = await resp.text();
+      console.warn(body);
+      // An admin refetch that couldn't be saved has failed; say so instead of reporting success
+      if (force) throw new Error(`Saving the refetched data failed (${resp.status}): ${body.slice(0, 200)}`);
     } else {
       const msg = `${updatesWithNewChapters.length}/${job.data.total} updated, ${totalNewChapters} new chapters, ${totalFailedCount} failed`;
 

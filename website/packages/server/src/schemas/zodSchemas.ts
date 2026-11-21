@@ -113,7 +113,9 @@ export const addRecomendedSchema = z.object({
 export const addUserRequestSchema = z.object({
   mangaIds: z.array(z.uuid()).min(1),
   type: z.enum(['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites']),
-  notes: z.string().max(200).optional(),
+  /** The reason for the request */
+  notes: z.string().trim().max(500).optional(),
+  chapterUrl: z.url({ protocol: /^https?$/ }).max(500).optional(),
 });
 
 const newMangaData = z.object({
@@ -160,6 +162,12 @@ export type UpdateData = z.infer<typeof updateData>[number];
 export const updateDataSchema = z.object({
   newData: updateData,
   updateStaticValues: z.boolean().optional().default(false),
+});
+
+export const refetchMangaSchema = z.object({
+  mangaId: z.uuid(),
+  /** Any chapter URL of the manga; the scraper gets everything else from it */
+  url: z.url({ protocol: /^https?$/ }).trim().max(500),
 });
 
 export const isTrackingMangaSchema = z.object({

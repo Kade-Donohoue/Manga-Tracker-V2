@@ -15,6 +15,10 @@ import {
 import { authClient, useAuthStatus } from '../../hooks/useAuthStatus'; // adjust import
 import { useNavigate } from 'react-router';
 import { fetchPath } from '../../vars';
+import MangaCorrection from './MangaCorrection';
+
+/** Request types handled with the correction tool (refetching the manga) */
+const REFETCH_REQUEST_TYPES = ['fullUpdate', 'updateCoverImage', 'linkSites'];
 
 export default function AdminTools() {
   const navigate = useNavigate();
@@ -36,12 +40,19 @@ export default function AdminTools() {
     submittedTime: number;
     status: string;
     notes?: string;
+    chapterUrl?: string | null;
   }
 
   const [requests, setRequests] = React.useState<UserRequestItem[]>([]);
   const [requestsLoading, setRequestsLoading] = React.useState(false);
   const [requestActionLoading, setRequestActionLoading] = React.useState<string | null>(null);
   const [requestFeedback, setRequestFeedback] = React.useState<string | null>(null);
+  // Manga opened in the correction tool from a request; the counter re-opens the same manga
+  const [correctionTarget, setCorrectionTarget] = React.useState<{
+    mangaId: string;
+    url?: string | null;
+    n: number;
+  } | null>(null);
 
   const handleImpersonate = async () => {
     try {
@@ -336,13 +347,36 @@ export default function AdminTools() {
                       <Typography variant="body2" sx={{ mb: 1 }}>
                         Submitted: {new Date(request.submittedTime).toLocaleString()}
                       </Typography>
+                      {request.chapterUrl && (
+                        <Typography variant="body2" sx={{ mb: 1, wordBreak: 'break-all' }}>
+                          Chapter URL:{' '}
+                          <a href={request.chapterUrl} target="_blank" rel="noopener noreferrer">
+                            {request.chapterUrl}
+                          </a>
+                        </Typography>
+                      )}
                       {request.notes && (
                         <Typography variant="body2" sx={{ mb: 1 }}>
-                          Notes: {request.notes}
+                          Reason: {request.notes}
                         </Typography>
                       )}
                       {request.status === 'pending' ? (
                         <Stack direction="row" spacing={1}>
+                          {REFETCH_REQUEST_TYPES.includes(request.type) && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() =>
+                                setCorrectionTarget((prev) => ({
+                                  mangaId: request.mangaId,
+                                  url: request.chapterUrl,
+                                  n: (prev?.n ?? 0) + 1,
+                                }))
+                              }
+                            >
+                              Open in editor
+                            </Button>
+                          )}
                           <Button
                             size="small"
                             variant="contained"
@@ -370,6 +404,11 @@ export default function AdminTools() {
               )}
             </CardContent>
           </Card>
+        </Grid>
+
+        {/* Correct manga data */}
+        <Grid sx={{ xs: 12 }}>
+          <MangaCorrection key={correctionTarget?.n ?? 0} open={correctionTarget} />
         </Grid>
 
         {/* Reports / Placeholder */}
