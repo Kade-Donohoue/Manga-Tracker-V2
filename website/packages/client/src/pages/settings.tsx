@@ -37,6 +37,7 @@ import IconButton from '@mui/material/IconButton';
 import Avatar from '@mui/material/Avatar';
 import Chip from '@mui/material/Chip';
 import NotificationsSettingsAccordion from '../components/settings/notification';
+import SettingsSection, { SettingRow } from '../components/settings/SettingsSection';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -78,225 +79,139 @@ const uiSettingsConfig = [
 
 export default function settings() {
   const authStatus = useAuthStatus();
-  const navigate = useNavigate();
 
   return (
-    <Box sx={{ p: { xs: 2, sm: 4 }, width: '100%', maxWidth: 960 }}>
-      <div>
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-appearance-header">
-            Appearance
-          </AccordionSummary>
-          <AccordionDetails>
-            <ThemePicker />
-          </AccordionDetails>
-        </Accordion>
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-category-header">
-            UI Settings
-          </AccordionSummary>
-          <AccordionDetails>
-            {uiSettingsConfig.map((setting) => {
-              const [value, setValue] = useUISetting(setting.key, setting.default);
+    <Box
+      sx={{
+        p: { xs: 2, sm: 4 },
+        width: '100%',
+        maxWidth: 880,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 3,
+      }}
+    >
+      <SettingsSection title="Appearance" description="How Manga Tracker looks on this device.">
+        <ThemePicker />
+      </SettingsSection>
 
-              const labelContent = setting.tooltip ? (
-                <Tooltip title={setting.tooltip} arrow>
-                  <Typography>{setting.label}</Typography>
-                </Tooltip>
-              ) : (
-                <Typography>{setting.label}</Typography>
-              );
+      <SettingsSection title="Library" description="Options for the library and detail view." flush>
+        {uiSettingsConfig.map((setting) => (
+          <UISettingRow key={setting.key} setting={setting} />
+        ))}
+      </SettingsSection>
 
-              return (
-                <FormControlLabel
-                  key={setting.key}
-                  control={
-                    <Switch checked={!!value} onChange={(e) => setValue(e.target.checked)} />
-                  }
-                  label={labelContent}
-                />
-              );
-            })}
-          </AccordionDetails>
-        </Accordion>
+      <SettingsSection title="Notifications" flush>
         <NotificationsSettingsAccordion />
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-category-header">
-            Categories V3
-          </AccordionSummary>
-          <AccordionDetails>
-            <CategoryManager />
-          </AccordionDetails>
-        </Accordion>
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-changelog-header">
-            Changelog
-          </AccordionSummary>
+      </SettingsSection>
 
-          <AccordionDetails>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {changeLog
-                .sort((a, b) => (a.version < b.version ? 1 : -1)) // newest first
-                .map((log) => (
-                  <Accordion key={log.version} sx={{ bgcolor: 'background.raised' }}>
-                    <AccordionSummary
-                      expandIcon={<ExpandMoreIcon />}
-                      id={`panel-${log.version}-header`}
-                    >
-                      <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
-                        {log.version} — {log.date}
-                      </Typography>
-                    </AccordionSummary>
+      <SettingsSection
+        title="Categories"
+        description="Create, reorder and color the categories you sort manga into."
+      >
+        <CategoryManager />
+      </SettingsSection>
 
-                    <AccordionDetails>
-                      <List dense>
-                        {log.features?.length > 0 && (
-                          <>
-                            <Typography variant="body2" sx={{ mt: 1, fontWeight: 'bold' }}>
-                              Features:
-                            </Typography>
-                            {log.features.map((item, i) => (
-                              <ListItemText key={i} primary={`• ${item}`} sx={{ pl: 2 }} />
-                            ))}
-                          </>
-                        )}
+      <SettingsSection title="Account">
+        {authStatus.isLoading ? (
+          <Typography color="text.secondary">Loading session…</Typography>
+        ) : !authStatus.isLoggedIn ? (
+          <Typography color="text.secondary">No user logged in</Typography>
+        ) : (
+          <UserAccountSection authStatus={authStatus} />
+        )}
+      </SettingsSection>
 
-                        {log.improvements?.length > 0 && (
-                          <>
-                            <Typography variant="body2" sx={{ mt: 1, fontWeight: 'bold' }}>
-                              Improvements:
-                            </Typography>
-                            {log.improvements.map((item, i) => (
-                              <ListItemText key={i} primary={`• ${item}`} sx={{ pl: 2 }} />
-                            ))}
-                          </>
-                        )}
+      <SettingsSection
+        title="Community"
+        description="Need help, have suggestions, or just want to chat? Join the Discord server."
+      >
+        <Button
+          variant="contained"
+          sx={{
+            bgcolor: '#5865F2', // Discord brand color
+            '&:hover': { bgcolor: '#4752C4' },
+          }}
+          href={import.meta.env.VITE_DISCORD_INVITE}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Join Discord
+        </Button>
+      </SettingsSection>
 
-                        {log.fixes?.length > 0 && (
-                          <>
-                            <Typography variant="body2" sx={{ mt: 1, fontWeight: 'bold' }}>
-                              Fixes:
-                            </Typography>
-                            {log.fixes.map((item, i) => (
-                              <ListItemText key={i} primary={`• ${item}`} sx={{ pl: 2 }} />
-                            ))}
-                          </>
-                        )}
-                      </List>
-                    </AccordionDetails>
-                  </Accordion>
-                ))}
-            </Box>
-          </AccordionDetails>
-        </Accordion>
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-user-header">
-            <Typography>User</Typography>
-          </AccordionSummary>
-          <AccordionDetails>
-            {authStatus.isLoading ? (
-              <Typography sx={{ opacity: 0.7 }}>Loading session...</Typography>
-            ) : !authStatus.isLoggedIn ? (
-              <Typography sx={{ opacity: 0.7 }}>No user logged in</Typography>
-            ) : (
-              <UserAccountSection authStatus={authStatus} />
-            )}
-          </AccordionDetails>
+      <SettingsSection title="Changelog" description="What's changed in each version." flush>
+        <ChangelogList />
+      </SettingsSection>
+    </Box>
+  );
+}
 
-          {/* <AccordionDetails>
-            {isLoading ? (
-              <Typography sx={{ opacity: 0.7 }}>Loading session...</Typography>
-            ) : !isLoggedIn ? (
-              <Typography sx={{ opacity: 0.7 }}>No user logged in</Typography>
-            ) : (
-              <Box display="flex" flexDirection="column" gap={2}>
-                <Box>
-                  <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
-                    Name
-                  </Typography>
-                  <Typography>{user?.name ?? 'N/A'}</Typography>
-                </Box>
+function UISettingRow({ setting }: { setting: (typeof uiSettingsConfig)[number] }) {
+  const [value, setValue] = useUISetting(setting.key, setting.default);
+  return (
+    <SettingRow
+      label={setting.label}
+      description={setting.tooltip}
+      control={<Switch checked={!!value} onChange={(e) => setValue(e.target.checked)} />}
+    />
+  );
+}
 
-                <Divider />
+function ChangelogList() {
+  const [showAll, setShowAll] = React.useState(false);
+  const logs = [...changeLog].sort((a, b) => (a.version < b.version ? 1 : -1));
+  const visible = showAll ? logs : logs.slice(0, 5);
 
-                <Box>
-                  <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
-                    Email
-                  </Typography>
-                  <Typography>{user?.email ?? 'N/A'}</Typography>
-                </Box>
-
-                <Divider />
-
-                <Box>
-                  <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
-                    Creation Date
-                  </Typography>
-                  <Typography>{user?.createdAt.toDateString() ?? 'N/A'}</Typography>
-                </Box>
-
-                <Divider />
-
-                <Box>
-                  <Typography variant="subtitle2" sx={{ opacity: 0.6 }}>
-                    User ID
-                  </Typography>
-                  <Typography>{user?.id ?? 'N/A'}</Typography>
-                </Box>
-
-                <Divider />
-
-                <Button
-                  startIcon={<LogoutIcon />}
-                  variant="outlined"
-                  color="error"
-                  onClick={async () => {
-                    await authClient.signOut({
-                      fetchOptions: {
-                        onSuccess: () => {
-                          navigate('/home');
-                        },
-                        onError: () => {
-                          toast.error('Unable To Sign Out!');
-                        },
-                      },
-                    });
-                    navigate('/home');
-                  }}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  Logout
-                </Button>
-              </Box>
-            )}
-          </AccordionDetails> */}
-        </Accordion>
-        <Accordion>
-          <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-discord-header">
-            Join the Community
-          </AccordionSummary>
-          <AccordionDetails>
-            <Typography sx={{ mb: 2 }}>
-              Need help, have suggestions, or just want to chat? Join our Discord server!
+  return (
+    <Box>
+      {visible.map((log, i) => (
+        <Accordion
+          key={log.version}
+          defaultExpanded={i === 0}
+          disableGutters
+          square
+          sx={{ border: 0, borderTop: 1, borderColor: 'divider', bgcolor: 'transparent', m: 0 }}
+        >
+          <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ px: { xs: 2, sm: 3 } }}>
+            <Typography sx={{ fontWeight: 600 }}>{log.version}</Typography>
+            <Typography color="text.secondary" sx={{ ml: 1.5 }}>
+              {log.date}
             </Typography>
-            <Button
-              variant="contained"
-              color="primary"
-              sx={{
-                textTransform: 'none',
-                backgroundColor: '#5865F2',
-                '&:hover': { backgroundColor: '#4752C4' },
-                width: 'fit-content',
-              }}
-              href={import.meta.env.VITE_DISCORD_INVITE}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Join Discord
-            </Button>
+          </AccordionSummary>
+          <AccordionDetails sx={{ px: { xs: 2, sm: 3 }, pt: 0 }}>
+            {(
+              [
+                ['Features', log.features],
+                ['Improvements', log.improvements],
+                ['Fixes', log.fixes],
+              ] as const
+            )
+              .filter(([, items]) => items?.length > 0)
+              .map(([label, items]) => (
+                <Box key={label} sx={{ mb: 1.5 }}>
+                  <Typography variant="overline" color="text.secondary">
+                    {label}
+                  </Typography>
+                  <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                    {items.map((item, j) => (
+                      <Typography component="li" variant="body2" key={j} sx={{ mb: 0.5 }}>
+                        {item}
+                      </Typography>
+                    ))}
+                  </Box>
+                </Box>
+              ))}
           </AccordionDetails>
         </Accordion>
-      </div>
+      ))}
+      {logs.length > 5 && (
+        <Box sx={{ borderTop: 1, borderColor: 'divider', px: { xs: 1, sm: 2 }, py: 1 }}>
+          <Button size="small" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer' : `Show all ${logs.length} versions`}
+          </Button>
+        </Box>
+      )}
     </Box>
   );
 }
@@ -365,7 +280,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
 
         <Box>
           <Typography variant="h6">{user.name}</Typography>
-          <Typography variant="body2" sx={{ opacity: 0.6 }}>
+          <Typography variant="body2" color="text.secondary">
             {user.email}
           </Typography>
         </Box>
@@ -388,7 +303,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
 
       {/* Profile */}
       <Box>
-        <Typography variant="subtitle1" gutterBottom>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>
           Profile
         </Typography>
 
@@ -445,13 +360,13 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
 
       {/* Security */}
       <Box>
-        <Typography variant="subtitle1" gutterBottom>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>
           Security
         </Typography>
 
         <Stack spacing={2} sx={{ maxWidth: 420 }}>
           {!hasPassword ? (
-            <Typography variant="body2" sx={{ opacity: 0.7 }}>
+            <Typography variant="body2" color="text.secondary">
               You signed in with SSO. You can set a password to log in directly without SSO.
             </Typography>
           ) : (
@@ -501,8 +416,8 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
 
       {/* Sessions */}
       <Box>
-        <Typography variant="subtitle2" gutterBottom>
-          Active Sessions
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5 }}>
+          Active sessions
         </Typography>
 
         <Stack spacing={1}>
@@ -512,7 +427,7 @@ function UserAccountSection({ authStatus }: { authStatus: UseAuthStatusInterface
               sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
             >
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant="body2" sx={{ opacity: 0.7 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
                   {s.userAgent ?? 'Unknown device'}
                 </Typography>
                 {s.id === session.id ? (

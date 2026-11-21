@@ -6,6 +6,7 @@ import Button from '@mui/material/Button';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AppDialog from '../AppDialog';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { fetchPath } from '../../vars';
 import { useQueryClient } from '@tanstack/react-query';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -44,16 +45,7 @@ export default function SelectCoverModal({
     const notif = toast.loading('Setting Cover!', { closeOnClick: true, draggable: true });
     try {
       if (newIndex !== -1 && newIndex > (manga?.imageIndexes ?? 0)) {
-        toast.update(notif, {
-          render: 'Invalid Index',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-          hideProgressBar: false,
-          closeOnClick: true,
-          draggable: true,
-          progress: 0,
-        });
+        finishToast(notif, 'error', 'Invalid Index');
         return;
       }
 
@@ -67,44 +59,17 @@ export default function SelectCoverModal({
       });
 
       if (!reply.ok) {
-        toast.update(notif, {
-          render: 'An Internal Server Error Occurred!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-          hideProgressBar: false,
-          closeOnClick: true,
-          draggable: true,
-          progress: 0,
-        });
+        finishToast(notif, 'error', 'An Internal Server Error Occurred!');
         return;
       }
 
-      toast.update(notif, {
-        render: 'Success!',
-        type: 'success',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      finishToast(notif, 'success', 'Success!');
       onClose();
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
       setSelected(null);
     } catch (error) {
       console.error('Error adding manga: ', error);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
       setSelected(null);
     }
   }

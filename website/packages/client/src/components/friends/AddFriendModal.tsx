@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchPath } from '../../vars';
 
@@ -35,28 +36,10 @@ const AddFriendModal: React.FC<addFriendModalProps> = ({ open, onClose }) => {
 
     setIsLoading(false);
     if (!results.ok) {
-      return toast.update(notif, {
-        render: ((await results.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await results.json()) as any).message);
     }
 
-    toast.update(notif, {
-      render: 'Request Sent!',
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', 'Request Sent!');
 
     queryClient.invalidateQueries({ queryKey: ['friends'] });
   }

@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { Box, Button, Paper, TextField, Typography } from '@mui/material';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Alert, Box, Button, TextField, Typography, Link as MuiLink } from '@mui/material';
+import AuthLayout from '../../components/layout/AuthLayout';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router';
 import { authClient } from '../../hooks/useAuthStatus';
 
 export default function ResetPasswordPage() {
@@ -41,65 +42,55 @@ export default function ResetPasswordPage() {
     }
   };
 
+  const backToSignIn = (
+    <MuiLink component={RouterLink} to="/sign-in" underline="hover">
+      Back to sign in
+    </MuiLink>
+  );
+
   if (success) {
     return (
-      <Box
-        sx={{
-          display: 'flex',
-          justifyContent: 'center',
-          mt: 8,
-          flexDirection: 'column',
-          alignItems: 'center',
-        }}
-      >
-        <Typography variant="h6">Password Reset Successful!</Typography>
-        <Typography> You can now log in with your new password.</Typography>
-      </Box>
+      <AuthLayout title="Password updated">
+        <Typography color="text.secondary" sx={{ textAlign: 'center', mb: 3 }}>
+          You can now sign in with your new password.
+        </Typography>
+        <Button variant="contained" size="large" fullWidth onClick={() => navigate('/sign-in')}>
+          Sign in
+        </Button>
+      </AuthLayout>
     );
   }
 
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8, px: 2 }}>
-      <Paper sx={{ p: 5, maxWidth: 400, width: '100%', borderRadius: 3, boxShadow: 3 }}>
-        <Typography sx={{ variant: 'h5', mb: 3, textAlign: 'center' }}>Reset Password</Typography>
-
-        <Box
-          component="form"
-          onSubmit={handleSubmit}
-          sx={{ display: 'flex', gap: 2, flexDirection: 'column' }}
-        >
-          <TextField
-            label="New Password"
-            type="password"
-            required
-            fullWidth
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          <TextField
-            label="Confirm Password"
-            type="password"
-            required
-            fullWidth
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-          />
-
-          {error && (
-            <Typography color="error" variant="body2">
-              {error}
-            </Typography>
-          )}
-
-          <Button type="submit" variant="contained" size="large" disabled={loading}>
-            {loading ? 'Resetting…' : 'Reset Password'}
-          </Button>
-        </Box>
-        <Button variant="text" size="small" sx={{ mt: 2 }} onClick={() => navigate('/sign-in')}>
-          Back to Sign In
+    <AuthLayout title="Reset password" subtitle="Choose a new password." footer={backToSignIn}>
+      <Box
+        component="form"
+        onSubmit={handleSubmit}
+        sx={{ display: 'flex', gap: 2, flexDirection: 'column' }}
+      >
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="New password"
+          type="password"
+          autoComplete="new-password"
+          required
+          fullWidth
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <TextField
+          label="Confirm password"
+          type="password"
+          autoComplete="new-password"
+          required
+          fullWidth
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+        />
+        <Button type="submit" variant="contained" size="large" disabled={loading}>
+          {loading ? 'Resetting…' : 'Reset password'}
         </Button>
-      </Paper>
-    </Box>
+      </Box>
+    </AuthLayout>
   );
 }

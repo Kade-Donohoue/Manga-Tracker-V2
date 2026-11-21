@@ -3,28 +3,26 @@ import React, { useState } from 'react';
 import { friend, mangaDetails } from '../../types'; // Update path if needed
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserStatCards, UserStats } from '../statcard';
 import AddTrackedManga from '../AddTrackedManga';
 
-import Dialog from '@mui/material/Dialog';
-import DialogTitle from '@mui/material/DialogTitle';
-import DialogContent from '@mui/material/DialogContent';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Skeleton from '@mui/material/Skeleton';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import AppDialog from '../AppDialog';
+import { FriendAvatar } from './FriendCardShell';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
-import Tooltip from '@mui/material/Tooltip';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Card from '@mui/material/Card';
-import Grid from '@mui/material/Grid';
-import CardMedia from '@mui/material/CardMedia';
 import CardActionArea from '@mui/material/CardActionArea';
-import CardContent from '@mui/material/CardContent';
-import SvgIcon from '@mui/material/SvgIcon';
-import Avatar from '@mui/material/Avatar';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
-import CancelIcon from '@mui/icons-material/Cancel';
 
 interface friendModalProps {
   open: boolean;
@@ -98,12 +96,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
     const notif = toast.loading('Updating!');
 
     if (!recId) {
-      return toast.update(notif, {
-        render: 'No Manga Selected!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'No Manga Selected!');
     }
 
     try {
@@ -123,29 +116,14 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
 
         const replyBody: { message: string } = await reply.json();
 
-        toast.update(notif, {
-          render: replyBody.message,
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', replyBody.message);
       } else {
         const data: { message: string; url?: string } = await reply.json();
-        toast.update(notif, {
-          render: data.message || 'Failed to update Manga.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data.message || 'Failed to update Manga.');
       }
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   };
 
@@ -154,231 +132,261 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
   const [menuAnchorSent, setMenuAnchorSent] = useState<null | HTMLElement>(null);
 
   const [addModalOpen, setAddModalOpen] = useState<boolean>(false);
+  const [recTab, setRecTab] = useState(0);
 
-  if (isError || isLoading || !friendData) return <div />;
-
-  const handleMenuOpenRec = (event: React.MouseEvent<any>, manga: friendManga) => {
+  const handleMenuOpenRec = (event: React.MouseEvent<HTMLElement>, manga: friendManga) => {
     event.preventDefault();
+    event.stopPropagation();
     setMenuAnchorRec(event.currentTarget);
     setSelectedManga(manga);
   };
+  const handleMenuCloseRec = () => setMenuAnchorRec(null);
 
-  const handleMenuCloseRec = () => {
-    setMenuAnchorRec(null);
-    // setSelectedManga(null);
-  };
-
-  const handleMenuOpenSent = (event: React.MouseEvent<any>, manga: friendManga) => {
+  const handleMenuOpenSent = (event: React.MouseEvent<HTMLElement>, manga: friendManga) => {
     event.preventDefault();
+    event.stopPropagation();
     setMenuAnchorSent(event.currentTarget);
     setSelectedManga(manga);
   };
+  const handleMenuCloseSent = () => setMenuAnchorSent(null);
 
-  const handleMenuCloseSent = () => {
-    setMenuAnchorSent(null);
-    // setSelectedManga(null);
-  };
+  const received = friendData?.recomendations?.received ?? [];
+  const sent = friendData?.recomendations?.sent ?? [];
+  const since = friend?.respondedAt
+    ? new Date(friend.respondedAt.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : null;
 
-  if (isLoading || isError) return <div />;
+  const openManga = (manga: friendManga) =>
+    window.open(`${manga.urlBase}${manga.slugList[0]}`, '_blank');
 
   return (
-    <Dialog open={open} onClose={onCloseFriend} fullWidth maxWidth="md">
-      <DialogTitle>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Avatar alt={friend?.userName} src={friend?.imageURl}></Avatar>
-          <Typography variant="h6">{friend?.userName}</Typography>
+    <AppDialog
+      open={open}
+      onClose={onCloseFriend}
+      maxWidth="md"
+      title={
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <FriendAvatar name={friend?.userName ?? ''} src={friend?.imageURl} size={40} />
+          <Box component="span" sx={{ minWidth: 0 }}>
+            <Box component="span" sx={{ display: 'block' }}>
+              {friend?.userName}
+            </Box>
+            {since && (
+              <Typography component="span" variant="body2" color="text.secondary">
+                Friends since {since}
+              </Typography>
+            )}
+          </Box>
         </Box>
-      </DialogTitle>
-
-      <DialogContent dividers>
-        {/* Stats Section */}
-        <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
-          Stats
-        </Typography>
-        <UserStatCards stats={friendData.stats} />
-
-        {/* Recommended Manga Section */}
-        <Box sx={{ mt: 4 }}>
-          <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
-            Incoming Recommendations
-          </Typography>
-          {friendData.recomendations && friendData?.recomendations.received.length > 0 ? (
-            <Grid container spacing={2}>
-              {friendData.recomendations.received.map((manga) => (
-                <Grid size={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
-                  <Card
-                    onContextMenu={(e) => handleMenuOpenRec(e, manga)}
-                    sx={{
-                      position: 'relative',
-                      width: 280,
-                      borderRadius: 2,
-                      overflow: 'visible',
-                    }}
-                  >
-                    <CardActionArea
-                      onClick={() => window.open(`${manga.urlBase}${manga.slugList[0]}`, '_blank')}
-                    >
-                      <CardMedia
-                        component="img"
-                        image={
-                          `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${0}` ||
-                          'mangaNotFoundImage.png'
-                        }
-                        alt={manga.mangaName}
-                      />
-                      <CardContent
-                        sx={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          height: '100%',
-                        }}
-                      >
-                        <Box>
-                          <Typography variant="h6" noWrap>
-                            {manga.mangaName}
-                          </Typography>
-                          <Typography
-                            variant="body2"
-                            noWrap
-                          >{`Chapters: ${manga.chapterTextList.at(-1)}`}</Typography>
-                        </Box>
-                      </CardContent>
-                    </CardActionArea>
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
-                      <IconButton
-                        size="small"
-                        onClick={(e) => handleMenuOpenRec(e, manga)}
-                        sx={{ position: 'absolute', bottom: 5, right: 5 }}
-                      >
-                        <MoreVertIcon fontSize="small" />
-                      </IconButton>
-                    </Box>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
-          ) : (
+      }
+      actions={<Button onClick={onCloseFriend}>Close</Button>}
+    >
+      {isError ? (
+        <Typography color="text.secondary">Couldn't load this friend's details.</Typography>
+      ) : (
+        <>
+          <section>
             <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
-              No Recomendations
+              Stats
             </Typography>
-          )}
-        </Box>
+            <UserStatCards stats={isLoading ? null : friendData?.stats} />
+          </section>
 
-        {/* Sent Recommended Manga Section */}
-        <Box sx={{ mt: 4 }}>
-          <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
-            Outgoing Recommendations
-          </Typography>
-          {friendData.recomendations && friendData?.recomendations.sent.length > 0 ? (
-            <Grid container spacing={2}>
-              {friendData.recomendations.sent.map((manga) => (
-                <Grid size={{ xs: 12, sm: 6, md: 3 }} key={manga.mangaId}>
-                  <Card
-                    onContextMenu={(e) => handleMenuOpenSent(e, manga)}
-                    sx={{
-                      position: 'relative',
-                      width: 280,
-                      borderRadius: 2,
-                      overflow: 'visible',
-                    }}
-                  >
-                    <CardActionArea
-                      onClick={() => window.open(`${manga.urlBase}${manga.slugList[0]}`, '_blank')}
-                    >
-                      <CardMedia
-                        component="img"
-                        image={
-                          `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${0}` ||
-                          'mangaNotFoundImage.png'
-                        }
-                        alt={manga.mangaName}
-                      />
-                      <CardContent
-                        sx={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          height: '100%',
-                        }}
-                      >
-                        <Box>
-                          <Typography variant="h6" noWrap>
-                            {manga.mangaName}
-                          </Typography>
-                          <Typography
-                            variant="body2"
-                            noWrap
-                          >{`Status: ${manga.status}`}</Typography>
-                        </Box>
-                      </CardContent>
-                    </CardActionArea>
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
-                      <IconButton
+          <section>
+            <Typography variant="h6" component="h3" sx={{ mb: 1 }}>
+              Recommendations
+            </Typography>
+            <Tabs
+              value={recTab}
+              onChange={(_, v) => setRecTab(v)}
+              sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+            >
+              <Tab label={`To you (${received.length})`} />
+              <Tab label={`From you (${sent.length})`} />
+            </Tabs>
+
+            {isLoading ? (
+              <Box sx={recGridSx}>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton
+                    key={i}
+                    variant="rectangular"
+                    sx={{ aspectRatio: '2 / 3', height: 'auto' }}
+                  />
+                ))}
+              </Box>
+            ) : recTab === 0 ? (
+              received.length > 0 ? (
+                <Box sx={recGridSx}>
+                  {received.map((manga) => (
+                    <RecCard
+                      key={manga.mangaId}
+                      manga={manga}
+                      subtitle={`${manga.chapterTextList.split(',').length} chapters`}
+                      onOpen={() => openManga(manga)}
+                      onMenu={(e) => handleMenuOpenRec(e, manga)}
+                      primaryAction={
+                        <Button
+                          size="small"
+                          variant="contained"
+                          fullWidth
+                          onClick={() => {
+                            setSelectedManga(manga);
+                            setAddModalOpen(true);
+                          }}
+                        >
+                          Track
+                        </Button>
+                      }
+                    />
+                  ))}
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  {friend?.userName} hasn't recommended anything to you yet.
+                </Typography>
+              )
+            ) : sent.length > 0 ? (
+              <Box sx={recGridSx}>
+                {sent.map((manga) => (
+                  <RecCard
+                    key={manga.mangaId}
+                    manga={manga}
+                    subtitle={
+                      <Chip
                         size="small"
-                        onClick={(e) => handleMenuOpenSent(e, manga)}
-                        sx={{ position: 'absolute', bottom: 5, right: 5 }}
-                      >
-                        <MoreVertIcon fontSize="small" />
-                      </IconButton>
-                    </Box>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
-          ) : (
-            <Typography variant="h6" component="h3" sx={{ mb: 1.5 }}>
-              Nothing Sent
-            </Typography>
-          )}
-        </Box>
+                        label={manga.status}
+                        variant="outlined"
+                        sx={{ height: 20, fontSize: '0.7rem', textTransform: 'capitalize' }}
+                      />
+                    }
+                    onOpen={() => openManga(manga)}
+                    onMenu={(e) => handleMenuOpenSent(e, manga)}
+                  />
+                ))}
+              </Box>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                You haven't recommended anything to {friend?.userName} yet. Use Recommend from a
+                series in your library.
+              </Typography>
+            )}
+          </section>
+        </>
+      )}
 
-        {/* Action Menu Received Manga */}
-        <Menu anchorEl={menuAnchorRec} open={Boolean(menuAnchorRec)} onClose={handleMenuCloseRec}>
-          <MenuItem
-            onClick={() => {
-              setAddModalOpen(true);
-              handleMenuCloseRec();
-            }}
-          >
-            Start Tracking
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              updateStatus(selectedManga?.id, friend ? friend.userID : '', 'ignored');
-            }}
-          >
-            Ignore
-          </MenuItem>
-          {/* <MenuItem onClick={handleMenuCloseRec}>Close</MenuItem> */}
-        </Menu>
-        {/* Action Menu Sent Manga */}
-        <Menu
-          anchorEl={menuAnchorSent}
-          open={Boolean(menuAnchorSent)}
-          onClose={handleMenuCloseSent}
+      {/* Action menu: received */}
+      <Menu anchorEl={menuAnchorRec} open={Boolean(menuAnchorRec)} onClose={handleMenuCloseRec}>
+        <MenuItem
+          onClick={() => {
+            setAddModalOpen(true);
+            handleMenuCloseRec();
+          }}
         >
-          <MenuItem
-            onClick={() => {
-              updateStatus(selectedManga?.id, friend ? friend.userID : '', 'canceled');
-            }}
-          >
-            Cancel
-          </MenuItem>
-          {/* <MenuItem onClick={handleMenuCloseSent}>Close</MenuItem> */}
-        </Menu>
-      </DialogContent>
-      <SvgIcon onClick={onCloseFriend} sx={{ position: 'absolute', top: 10, right: 10 }}>
-        <CancelIcon sx={{ color: 'white' }} />
-      </SvgIcon>
+          Start tracking
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            updateStatus(selectedManga?.id, friend ? friend.userID : '', 'ignored');
+          }}
+        >
+          Ignore
+        </MenuItem>
+      </Menu>
+      {/* Action menu: sent */}
+      <Menu anchorEl={menuAnchorSent} open={Boolean(menuAnchorSent)} onClose={handleMenuCloseSent}>
+        <MenuItem
+          onClick={() => {
+            updateStatus(selectedManga?.id, friend ? friend.userID : '', 'canceled');
+          }}
+          sx={{ color: 'error.main' }}
+        >
+          Cancel recommendation
+        </MenuItem>
+      </Menu>
+
       <AddTrackedManga
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         manga={selectedManga}
         friendId={friend ? friend?.userID : ''}
-      ></AddTrackedManga>
-    </Dialog>
+      />
+    </AppDialog>
   );
 };
+
+const recGridSx = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+  gap: 1.5,
+} as const;
+
+function RecCard({
+  manga,
+  subtitle,
+  onOpen,
+  onMenu,
+  primaryAction,
+}: {
+  manga: friendManga;
+  subtitle: React.ReactNode;
+  onOpen: () => void;
+  onMenu: (e: React.MouseEvent<HTMLElement>) => void;
+  primaryAction?: React.ReactNode;
+}) {
+  return (
+    <Card
+      onContextMenu={onMenu}
+      sx={{ position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+    >
+      <CardActionArea onClick={onOpen} sx={{ display: 'block' }}>
+        <Box sx={{ aspectRatio: '2 / 3', bgcolor: 'background.raised' }}>
+          <Box
+            component="img"
+            src={`${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/0`}
+            alt={manga.mangaName}
+            loading="lazy"
+            sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src =
+                `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
+            }}
+          />
+        </Box>
+        <Box sx={{ p: 1.25, pr: 4.5 }}>
+          <Typography
+            variant="body2"
+            title={manga.mangaName}
+            sx={{
+              fontWeight: 600,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              minHeight: '2.6em',
+              lineHeight: 1.3,
+            }}
+          >
+            {manga.mangaName}
+          </Typography>
+          <Box sx={{ mt: 0.5, color: 'text.secondary', typography: 'caption' }}>{subtitle}</Box>
+        </Box>
+      </CardActionArea>
+      <IconButton
+        size="small"
+        aria-label="More actions"
+        onClick={onMenu}
+        sx={{ position: 'absolute', right: 4, bottom: primaryAction ? 52 : 6 }}
+      >
+        <MoreVertIcon fontSize="small" />
+      </IconButton>
+      {primaryAction && <Box sx={{ px: 1.25, pb: 1.25 }}>{primaryAction}</Box>}
+    </Card>
+  );
+}
 
 export default FriendModal;

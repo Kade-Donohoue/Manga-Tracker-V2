@@ -38,6 +38,7 @@ import TermsOfService from './pages/policies/tos';
 import PrivacyPolicy from './pages/policies/privacy';
 import CookiePolicy from './pages/policies/cookie';
 import { JSX } from 'react';
+import { LoadingScreen } from './components/LoadingScreen';
 
 interface AppRoute extends ShellRoute {
   component: () => JSX.Element;
@@ -137,7 +138,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   useAutoPush(true);
 
-  if (isLoading) return <div>loading...</div>;
+  if (isLoading) return <LoadingScreen />;
 
   if (!isLoggedIn) return <Navigate to="/home" replace />;
 

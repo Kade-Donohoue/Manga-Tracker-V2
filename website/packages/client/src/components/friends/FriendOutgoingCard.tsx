@@ -1,6 +1,7 @@
 import { timeAgo } from '../../utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { fetchPath } from '../../vars';
 
 import Button from '@mui/material/Button';
@@ -30,28 +31,10 @@ export default function FriendOutgoingCard(userData: {
     });
 
     if (!results.ok) {
-      return toast.update(notif, {
-        render: ((await results.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await results.json()) as any).message);
     }
 
-    toast.update(notif, {
-      render: 'Request Canceled!',
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', 'Request Canceled!');
 
     queryClient.invalidateQueries({ queryKey: ['friends'] });
   }

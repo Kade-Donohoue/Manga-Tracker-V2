@@ -1,13 +1,5 @@
-import {
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  FormControlLabel,
-  Switch,
-  Tooltip,
-  Typography,
-} from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { SettingRow } from './SettingsSection';
+import Switch from '@mui/material/Switch';
 import { useState, useEffect } from 'react';
 
 // Hook to store the user's push notification preference in localStorage
@@ -43,20 +35,10 @@ export default function NotificationsSettingsAccordion() {
   };
 
   return (
-    <Accordion>
-      <AccordionSummary expandIcon={<ExpandMoreIcon />} id="panel-notifications-header">
-        Push Notifications
-      </AccordionSummary>
-      <AccordionDetails>
-        <FormControlLabel
-          control={<Switch checked={enabled} onChange={(e) => handleToggle(e.target.checked)} />}
-          label={
-            <Tooltip title="Enable or disable push notifications for this device" arrow>
-              <Typography>Enable Push Notifications</Typography>
-            </Tooltip>
-          }
-        />
-      </AccordionDetails>
-    </Accordion>
+    <SettingRow
+      label="Push notifications"
+      description="Enable or disable push notifications on this device."
+      control={<Switch checked={enabled} onChange={(e) => handleToggle(e.target.checked)} />}
+    />
   );
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { dropdownOption, mangaDetails } from '../types';
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
 import AppDialog from './AppDialog';
@@ -77,24 +78,14 @@ export default function ChangeChapterModal({
     const notif = toast.loading('Changing Chapter!');
 
     if (!newChapter) {
-      return toast.update(notif, {
-        render: 'No Chapter Selected!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'No Chapter Selected!');
     }
 
     if (!mangaInfo || !mangaId) return;
 
     const newIndex = mangaInfo.get(mangaId)?.chapterTextList.indexOf(newChapter.label);
     if (newIndex === undefined || newIndex === -1) {
-      return toast.update(notif, {
-        render: 'Internal Error Updating Chapter!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'Internal Error Updating Chapter!');
     }
 
     try {
@@ -113,29 +104,14 @@ export default function ChangeChapterModal({
       if (reply.ok) {
         queryClient.invalidateQueries({ queryKey: ['userManga'] });
 
-        toast.update(notif, {
-          render: 'Chapter Successfully Changed!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Chapter Successfully Changed!');
       } else {
         const data: { message: string; url?: string } = await reply.json();
-        toast.update(notif, {
-          render: data.message || 'Failed to update chapter.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data.message || 'Failed to update chapter.');
       }
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   };
 

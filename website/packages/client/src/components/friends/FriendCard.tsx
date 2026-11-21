@@ -1,6 +1,7 @@
 import { friend } from '../../types';
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 
 import Box from '@mui/material/Box';
 import React from 'react';
@@ -47,28 +48,10 @@ export default function FriendCard({
       }),
     });
     if (!resp.ok) {
-      return toast.update(notif, {
-        render: ((await resp.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await resp.json()) as any).message);
     }
     queryClient.invalidateQueries({ queryKey: ['friends'] });
-    toast.update(notif, {
-      render: `Friendship Removed!`,
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', `Friendship Removed!`);
   }
 
   const since = new Date(friend.respondedAt.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, {

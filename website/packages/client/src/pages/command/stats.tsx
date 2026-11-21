@@ -1,3 +1,4 @@
+import ErrorState from '../../components/ErrorState';
 import { useQuery } from '@tanstack/react-query';
 import { fetchPath } from '../../vars';
 import Box from '@mui/material/Box';
@@ -43,7 +44,7 @@ async function fetchUserMangaStats(): Promise<StatsResponse> {
 }
 
 export default function Stats() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['userManga', 'stats'],
     queryFn: fetchUserMangaStats,
     placeholderData: {
@@ -72,11 +73,7 @@ export default function Stats() {
   });
 
   if (isError || !data)
-    return (
-      <Box sx={{ p: 3 }}>
-        <Typography color="text.secondary">Failed to load stats.</Typography>
-      </Box>
-    );
+    return <ErrorState message="Couldn't load your stats." onRetry={() => refetch()} />;
 
   const { userStats, globalStats } = data;
 

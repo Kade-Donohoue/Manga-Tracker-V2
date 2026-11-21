@@ -1,5 +1,6 @@
 import React from 'react';
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { dropdownOption, mangaDetails } from '../types';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -61,25 +62,14 @@ export default function ChangeCategoryModal({
       return toastId;
     },
     onSuccess: (newCatValue, _variables, toastId) => {
-      toast.update(toastId, {
-        render: 'Category Successfully Changed!',
-        type: 'success',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(toastId, 'success', 'Category Successfully Changed!');
 
       // Option 1: Optimistically update local UI (if using useState still)
       // Option 2: Invalidate the query to refetch
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
     },
     onError: (error: Error, _variables, toastId) => {
-      if (toastId)
-        toast.update(toastId, {
-          render: error.message,
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+      if (toastId) finishToast(toastId, 'error', error.message);
     },
   });
 

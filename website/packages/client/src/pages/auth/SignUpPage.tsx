@@ -1,7 +1,8 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router';
+import { Link as RouterLink, useNavigate } from 'react-router';
 import { authClient } from '../../hooks/useAuthStatus';
-import { Box, Button, TextField, Typography, Paper, Link as MuiLink } from '@mui/material';
+import { Alert, Box, Button, TextField, Typography, Link as MuiLink } from '@mui/material';
+import AuthLayout, { OrDivider, SocialButtons } from '../../components/layout/AuthLayout';
 import { FormControlLabel, Checkbox } from '@mui/material';
 
 export default function SignUpPage() {
@@ -17,7 +18,6 @@ export default function SignUpPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setLoading(true);
 
     if (!agreed) {
       setError('You must agree to the Privacy Policy and Terms to continue');
@@ -34,6 +34,8 @@ export default function SignUpPage() {
       return;
     }
 
+    setLoading(true);
+
     const result = await authClient.signUp.email({ name, email, password });
 
     if (result.error) {
@@ -47,174 +49,99 @@ export default function SignUpPage() {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#121212',
-        color: '#f0f0f0',
-        px: 2,
-      }}
-    >
-      <Paper
-        sx={{
-          p: 4,
-          width: '100%',
-          maxWidth: 400,
-          backgroundColor: '#1e1e1e',
-          borderRadius: 2,
-        }}
-        elevation={3}
-      >
-        <Typography variant="h4" sx={{ mb: 3, textAlign: 'center' }}>
-          Sign Up
-        </Typography>
-
-        {error && (
-          <Typography color="error" sx={{ mb: 2, textAlign: 'center' }}>
-            {error}
-          </Typography>
-        )}
-
-        <Box
-          component="form"
-          onSubmit={handleSubmit}
-          sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-        >
-          <TextField
-            label="Username"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            fullWidth
-            required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
-          />
-          <TextField
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            fullWidth
-            required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
-          />
-          <TextField
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            fullWidth
-            required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
-          />
-          <TextField
-            label="Confirm Password"
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            fullWidth
-            required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
-                sx={{ color: '#00bcd4' }}
-              />
-            }
-            label={
-              <Typography variant="body2" sx={{ color: '#ccc' }}>
-                I agree to the{' '}
-                <MuiLink href="/privacy-policy" target="_blank" sx={{ color: '#00bcd4' }}>
-                  Privacy Policy
-                </MuiLink>{' '}
-                and{' '}
-                <MuiLink href="/tos" target="_blank" sx={{ color: '#00bcd4' }}>
-                  Terms of Service
-                </MuiLink>{' '}
-                and{' '}
-                <MuiLink href="/cookies-policy" target="_blank" sx={{ color: '#00bcd4' }}>
-                  Cookies Policy
-                </MuiLink>
-              </Typography>
-            }
-          />
-          <Button type="submit" variant="contained" color="primary" disabled={loading || !agreed}>
-            {loading ? 'Creating account...' : 'Sign Up'}
-          </Button>
-        </Box>
-
-        <Box sx={{ my: 2, textAlign: 'center', color: '#888' }}>or create account with</Box>
-
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'google' })}
-          >
-            Google
-          </Button>
-
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'discord' })}
-          >
-            Discord
-          </Button>
-
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'twitter' })}
-          >
-            Twitter
-          </Button>
-        </Box>
-
-        <Box sx={{ mt: 2, textAlign: 'center' }}>
-          <MuiLink
-            component="button"
-            variant="body2"
-            onClick={() => navigate('/sign-in')}
-            sx={{ color: '#00bcd4' }}
-          >
-            Already have an account? Sign In
+    <AuthLayout
+      title="Create your account"
+      subtitle="Track every manga you read, across every site, in one place."
+      footer={
+        <>
+          Already have an account?{' '}
+          <MuiLink component={RouterLink} to="/sign-in" underline="hover">
+            Sign in
           </MuiLink>
-        </Box>
-      </Paper>
-    </Box>
+        </>
+      }
+    >
+      <Box
+        component="form"
+        onSubmit={handleSubmit}
+        sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+      >
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="Username"
+          autoComplete="username"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          fullWidth
+          required
+        />
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          fullWidth
+          required
+        />
+        <TextField
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          fullWidth
+          required
+        />
+        <TextField
+          label="Confirm password"
+          type="password"
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          error={confirmPassword !== '' && confirmPassword !== password}
+          helperText={
+            confirmPassword !== '' && confirmPassword !== password ? 'Passwords do not match' : ' '
+          }
+          fullWidth
+          required
+        />
+        <FormControlLabel
+          sx={{ alignItems: 'flex-start', mt: -1 }}
+          control={
+            <Checkbox
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              sx={{ pt: 0.5 }}
+            />
+          }
+          label={
+            <Typography variant="body2" color="text.secondary">
+              I agree to the{' '}
+              <MuiLink href="/privacy-policy" target="_blank">
+                Privacy Policy
+              </MuiLink>
+              ,{' '}
+              <MuiLink href="/tos" target="_blank">
+                Terms of Service
+              </MuiLink>{' '}
+              and{' '}
+              <MuiLink href="/cookies-policy" target="_blank">
+                Cookies Policy
+              </MuiLink>
+            </Typography>
+          }
+        />
+        <Button type="submit" variant="contained" size="large" disabled={loading || !agreed}>
+          {loading ? 'Creating account…' : 'Create account'}
+        </Button>
+      </Box>
+
+      <OrDivider label="or sign up with" />
+      <SocialButtons
+        verb="Sign up with"
+        onSelect={(provider) => authClient.signIn.social({ provider })}
+      />
+    </AuthLayout>
   );
 }

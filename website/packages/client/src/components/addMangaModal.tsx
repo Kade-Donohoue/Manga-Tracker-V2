@@ -6,6 +6,7 @@ import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
 
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { useQueryClient } from '@tanstack/react-query';
 import { dropdownOption } from '../types';
 import { fetchPath } from '../vars';
@@ -52,32 +53,17 @@ const AddMangaModal: React.FC<AddMangaModalProps> = ({ open, onClose }) => {
 
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
       if (errors.length === 0) {
-        toast.update(notif, {
-          render: 'Manga Successfully Added!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Manga Successfully Added!');
         setUrls('');
       } else {
-        toast.update(notif, {
-          render: 'Some Manga Failed!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', 'Some Manga Failed!');
         setErrorMessages(errors.map((e) => `${e.url}: ${e.message}`));
       }
 
       onClose();
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error Occurred');
     } finally {
       setIsLoading(false);
     }

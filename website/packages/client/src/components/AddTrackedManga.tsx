@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { dropdownOption } from '../types';
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUserCategories } from '../hooks/useUserCategories';
@@ -51,24 +52,14 @@ export default function AddTrackedManga({
     const notif = toast.loading('Changing Chapter!');
 
     if (!newChapter) {
-      return toast.update(notif, {
-        render: 'No Chapter Selected!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'No Chapter Selected!');
     }
 
     if (!manga) return;
 
     const index = manga.chapterTextList.indexOf(newChapter.label);
     if (index === undefined || index === -1) {
-      return toast.update(notif, {
-        render: 'Internal Error Adding Manga!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'Internal Error Adding Manga!');
     }
 
     try {
@@ -91,29 +82,14 @@ export default function AddTrackedManga({
 
         const replyBody: { message: string } = await reply.json();
 
-        toast.update(notif, {
-          render: replyBody.message,
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', replyBody.message);
       } else {
         const data: { message: string; url?: string } = await reply.json();
-        toast.update(notif, {
-          render: data.message || 'Failed to Add Manga.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data.message || 'Failed to Add Manga.');
       }
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   };
 

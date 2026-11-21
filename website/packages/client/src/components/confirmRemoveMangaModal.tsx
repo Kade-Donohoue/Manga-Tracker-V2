@@ -1,4 +1,5 @@
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -29,12 +30,7 @@ export default function ConfirmRemovalModal({
 
     try {
       if (!mangaId) {
-        toast.update(notif, {
-          render: 'No Manga Selected!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', 'No Manga Selected!');
         return;
       }
 
@@ -45,31 +41,16 @@ export default function ConfirmRemovalModal({
 
       if (reply.ok) {
         afterRemove?.();
-        toast.update(notif, {
-          render: 'Manga Successfully Removed!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Manga Successfully Removed!');
 
         queryClient.invalidateQueries({ queryKey: ['userManga'] });
       } else {
         const data: { message?: string } = await reply.json();
-        toast.update(notif, {
-          render: data?.message || 'Failed to remove manga.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data?.message || 'Failed to remove manga.');
       }
     } catch (error) {
       console.error('Remove manga error:', error);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   }
 

@@ -11,6 +11,8 @@ import {
   Alert,
   Divider,
   Stack,
+  Chip,
+  Link,
 } from '@mui/material';
 import { authClient, useAuthStatus } from '../../hooks/useAuthStatus'; // adjust import
 import { useNavigate } from 'react-router';
@@ -207,11 +209,7 @@ export default function AdminTools() {
   }, []);
 
   return (
-    <Box sx={{ p: 4, minHeight: '100vh', backgroundColor: '#121212', color: '#f0f0f0' }}>
-      <Typography variant="h4" gutterBottom>
-        Admin Tools
-      </Typography>
-
+    <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1200 }}>
       <Grid container spacing={3}>
         {/* Impersonate */}
         <Grid size={{ xs: 12, md: 6 }}>
@@ -330,38 +328,79 @@ export default function AdminTools() {
                       key={request.requestID}
                       sx={{
                         p: 2,
-                        border: '1px solid',
+                        border: 1,
                         borderColor: 'divider',
                         borderRadius: 1,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 1.5,
                       }}
                     >
-                      <Typography variant="subtitle1" sx={{ mb: 1 }}>
-                        {request.type} request
-                      </Typography>
-                      <Typography variant="body2">Request ID: {request.requestID}</Typography>
-                      <Typography variant="body2">User ID: {request.userID}</Typography>
-                      <Typography variant="body2">Manga ID: {request.mangaId}</Typography>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        Status: {request.status}
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        Submitted: {new Date(request.submittedTime).toLocaleString()}
-                      </Typography>
-                      {request.chapterUrl && (
-                        <Typography variant="body2" sx={{ mb: 1, wordBreak: 'break-all' }}>
-                          Chapter URL:{' '}
-                          <a href={request.chapterUrl} target="_blank" rel="noopener noreferrer">
-                            {request.chapterUrl}
-                          </a>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                          {request.type}
                         </Typography>
-                      )}
-                      {request.notes && (
-                        <Typography variant="body2" sx={{ mb: 1 }}>
-                          Reason: {request.notes}
+                        <Chip
+                          size="small"
+                          label={request.status}
+                          color={
+                            request.status === 'pending'
+                              ? 'warning'
+                              : request.status === 'approved'
+                                ? 'success'
+                                : 'default'
+                          }
+                          variant="outlined"
+                          sx={{ textTransform: 'capitalize' }}
+                        />
+                        <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
+                          {new Date(request.submittedTime).toLocaleString()}
                         </Typography>
-                      )}
-                      {request.status === 'pending' ? (
-                        <Stack direction="row" spacing={1}>
+                      </Box>
+
+                      <Box
+                        component="dl"
+                        sx={{
+                          m: 0,
+                          display: 'grid',
+                          gridTemplateColumns: 'max-content 1fr',
+                          columnGap: 2,
+                          rowGap: 0.5,
+                          typography: 'body2',
+                          '& dt': { color: 'text.secondary' },
+                          '& dd': { m: 0, wordBreak: 'break-all' },
+                        }}
+                      >
+                        <dt>Request</dt>
+                        <dd>{request.requestID}</dd>
+                        <dt>User</dt>
+                        <dd>{request.userID}</dd>
+                        <dt>Manga</dt>
+                        <dd>{request.mangaId}</dd>
+                        {request.chapterUrl && (
+                          <>
+                            <dt>Chapter URL</dt>
+                            <dd>
+                              <Link
+                                href={request.chapterUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {request.chapterUrl}
+                              </Link>
+                            </dd>
+                          </>
+                        )}
+                        {request.notes && (
+                          <>
+                            <dt>Reason</dt>
+                            <dd style={{ wordBreak: 'normal' }}>{request.notes}</dd>
+                          </>
+                        )}
+                      </Box>
+
+                      {request.status === 'pending' && (
+                        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                           {REFETCH_REQUEST_TYPES.includes(request.type) && (
                             <Button
                               size="small"
@@ -395,8 +434,6 @@ export default function AdminTools() {
                             Reject
                           </Button>
                         </Stack>
-                      ) : (
-                        <Typography variant="body2">No actions available</Typography>
                       )}
                     </Box>
                   ))}

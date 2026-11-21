@@ -1,3 +1,4 @@
+import ErrorState from '../../../components/ErrorState';
 import Box from '@mui/material/Box';
 import FriendCard from '../../../components/friends/FriendCard';
 import { useFriends } from '../../../hooks/useFriends';
@@ -9,7 +10,7 @@ import FriendsEmptyState from '../../../components/friends/FriendsEmptyState';
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 
 export default function FriendsPanel() {
-  const { data, isLoading, isError } = useFriends();
+  const { data, isLoading, isError, refetch } = useFriends();
 
   const [friendOpen, setFriendOpen] = useState<string | undefined>(undefined);
 
@@ -22,7 +23,7 @@ export default function FriendsPanel() {
       </Box>
     );
 
-  if (isError) return <div />;
+  if (isError) return <ErrorState onRetry={() => refetch()} />;
 
   if (!data?.data.length)
     return (

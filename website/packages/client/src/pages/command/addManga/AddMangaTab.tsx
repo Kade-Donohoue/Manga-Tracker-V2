@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../../notify';
 import 'react-toastify/dist/ReactToastify.css';
 import { Alert, Box, Button, TextField } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
@@ -44,31 +45,16 @@ export default function AddMangaTab() {
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
 
       if (errors.length === 0) {
-        toast.update(notif, {
-          render: 'Manga Successfully Added!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Manga Successfully Added!');
         setUrls('');
       } else {
-        toast.update(notif, {
-          render: 'Unable to Add 1 or More Manga!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', 'Unable to Add 1 or More Manga!');
 
         setErrorMessages(errors.map((e) => `${e.url}: ${e.message}`));
       }
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     } finally {
       setIsLoading(false);
     }

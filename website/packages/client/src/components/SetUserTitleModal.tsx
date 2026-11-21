@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import Button from '@mui/material/Button';
 
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchPath } from '../vars';
 import AppDialog from './AppDialog';
@@ -27,16 +28,7 @@ const SetUserTitleModal: React.FC<SetUserTitleModalProps> = ({ open, onClose, ma
       let title: string | null = titleBox?.value.trim() || null;
 
       if (title?.length ? title.length > 192 : false) {
-        toast.update(notif, {
-          render: 'Title is To Long, max length of 192',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-          hideProgressBar: false,
-          closeOnClick: true,
-          draggable: true,
-          progress: 0,
-        });
+        finishToast(notif, 'error', 'Title is To Long, max length of 192');
         setIsLoading(false);
         return;
       }
@@ -51,47 +43,20 @@ const SetUserTitleModal: React.FC<SetUserTitleModalProps> = ({ open, onClose, ma
       });
 
       if (!reply.ok) {
-        toast.update(notif, {
-          render: 'An Internal Server Error Occurred!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-          hideProgressBar: false,
-          closeOnClick: true,
-          draggable: true,
-          progress: 0,
-        });
+        finishToast(notif, 'error', 'An Internal Server Error Occurred!');
         setIsLoading(false);
         return;
       }
 
       titleBox!.value = '';
 
-      toast.update(notif, {
-        render: 'Success!',
-        type: 'success',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      finishToast(notif, 'success', 'Success!');
       onClose();
       setIsLoading(false);
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
     } catch (error) {
       console.error('Error adding manga: ', error);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
       setIsLoading(false);
     }
   }

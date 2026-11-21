@@ -1,5 +1,6 @@
 import React from 'react';
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { dropdownOption, mangaDetails } from '../types';
 import { useFriends } from '../hooks/useFriends';
@@ -31,28 +32,10 @@ const sendRecommendation = async (mangaId: string, friendId: string | undefined)
   });
 
   if (!result.ok) {
-    return toast.update(notif, {
-      render: ((await result.json()) as any).message,
-      type: 'error',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    return finishToast(notif, 'error', ((await result.json()) as any).message);
   }
 
-  toast.update(notif, {
-    render: 'Recommendation Sent!',
-    type: 'success',
-    isLoading: false,
-    autoClose: 5000,
-    hideProgressBar: false,
-    closeOnClick: true,
-    draggable: true,
-    progress: 0,
-  });
+  finishToast(notif, 'success', 'Recommendation Sent!');
 };
 
 export default function RecommendModal({
@@ -70,7 +53,7 @@ export default function RecommendModal({
   const [friend, setFriend] = React.useState<dropdownOption | null>();
 
   friends?.data;
-  if (!mangaIds || mangaIds.length === 0) return <div />;
+  if (!mangaIds || mangaIds.length === 0) return null;
 
   return (
     <AppDialog

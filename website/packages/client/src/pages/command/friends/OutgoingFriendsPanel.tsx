@@ -1,3 +1,4 @@
+import ErrorState from '../../../components/ErrorState';
 import FriendOutgoingCard from '../../../components/friends/FriendOutgoingCard';
 import { friend } from '../../../types';
 import { fetchPath } from '../../../vars';
@@ -31,7 +32,7 @@ async function fetchRequests(): Promise<{ message: string; data: friend[] }> {
 export default function OutgoingFriendsPanel() {
   const [addOpen, setAddOpen] = React.useState<boolean>(false);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['friends', 'outgoing'],
     queryFn: fetchRequests,
     meta: {
@@ -48,7 +49,7 @@ export default function OutgoingFriendsPanel() {
         ))}
       </Box>
     );
-  if (isError) return <div />;
+  if (isError) return <ErrorState onRetry={() => refetch()} />;
 
   return (
     <>

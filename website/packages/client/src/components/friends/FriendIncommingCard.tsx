@@ -1,5 +1,6 @@
 import { timeAgo } from '../../utils';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { fetchPath } from '../../vars';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -32,28 +33,10 @@ export default function FriendIncommingCard(userData: {
     });
 
     if (!results.ok) {
-      return toast.update(notif, {
-        render: ((await results.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await results.json()) as any).message);
     }
 
-    toast.update(notif, {
-      render: `Request ${newStatus}!`,
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', `Request ${newStatus}!`);
 
     queryClient.invalidateQueries({ queryKey: ['friends'] });
   }

@@ -1,3 +1,4 @@
+import ErrorState from '../../../components/ErrorState';
 import Box from '@mui/material/Box';
 import FriendIncommingCard from '../../../components/friends/FriendIncommingCard';
 import { fetchPath } from '../../../vars';
@@ -23,7 +24,7 @@ async function fetchRequests(): Promise<{ message: string; data: friend[] }> {
 }
 
 export default function IncommingFriendsPanel() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['friends', 'incomming'],
     queryFn: fetchRequests,
     meta: {
@@ -40,7 +41,7 @@ export default function IncommingFriendsPanel() {
         ))}
       </Box>
     );
-  if (isError || !data) return <div />;
+  if (isError || !data) return <ErrorState onRetry={() => refetch()} />;
 
   if (data.data.length === 0)
     return (

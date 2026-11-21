@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { mangaDetails } from '../../types';
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import Button from '@mui/material/Button';
@@ -201,12 +202,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     handleContextClose();
 
     if (!manga || !anchorPosition) {
-      return toast.update(notif, {
-        render: 'No Chapter Selected!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      return finishToast(notif, 'error', 'No Chapter Selected!');
     }
 
     try {
@@ -225,29 +221,14 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
       if (reply.ok) {
         queryClient.invalidateQueries({ queryKey: ['userManga'] });
 
-        toast.update(notif, {
-          render: 'Chapter Successfully Changed!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Chapter Successfully Changed!');
       } else {
         const data: { message: string; url?: string } = await reply.json();
-        toast.update(notif, {
-          render: data.message || 'Failed to update chapter.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data.message || 'Failed to update chapter.');
       }
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   };
 
