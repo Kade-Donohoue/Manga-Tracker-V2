@@ -262,8 +262,14 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
   // Safe batch size based on your table size
   const batches = chunkByEstimatedSize(newData, estimateRowSize);
 
+  // Rows whose new sourceId already belongs to another manga (a duplicate entry). They keep their
+  // old sourceId instead of failing the whole batch on the unique index; reported back so the
+  // duplicate can be merged.
+  const sourceIdConflicts: { mangaId: string; mangaName: string; wanted: string; kept: string }[] =
+    [];
+
   for (const batch of batches) {
-    await db
+    const written = await db
       .insert(mangaData)
       .values(
         batch.map((m) => ({
@@ -297,10 +303,29 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           description: keepUnlessPlaceholder(mangaData.description, 'description'),
           ...(updateStaticValues && {
             source: sql`excluded.source`,
-            sourceId: sql`excluded.sourceId`,
+            sourceId: sql`CASE WHEN EXISTS (
+                SELECT 1 FROM ${mangaData} AS other
+                WHERE other.sourceId = excluded.sourceId AND other.mangaId <> ${mangaData.mangaId}
+              ) THEN ${mangaData.sourceId} ELSE excluded.sourceId END`,
           }),
         },
-      });
+      })
+      .returning({ mangaId: mangaData.mangaId, sourceId: mangaData.sourceId });
+
+    if (updateStaticValues) {
+      const stored = new Map(written.map((row) => [row.mangaId, row.sourceId]));
+      for (const m of batch) {
+        const kept = stored.get(m.mangaId);
+        if (kept != null && kept !== m.sourceId) {
+          sourceIdConflicts.push({
+            mangaId: m.mangaId,
+            mangaName: m.mangaName,
+            wanted: m.sourceId,
+            kept,
+          });
+        }
+      }
+    }
 
     // Cover-only refreshes have no new chapters; skip their 0-value stat rows
     const statRows = batch.filter((m) => m.newChapterCount > 0);
@@ -323,7 +348,11 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
     }
   }
 
-  return c.json({ success: true, updated: newData.length });
+  if (sourceIdConflicts.length > 0) {
+    console.warn('updateManga: sourceId already used by another manga', sourceIdConflicts);
+  }
+
+  return c.json({ success: true, updated: newData.length, sourceIdConflicts });
 });
 
 adminRouter.get('/getUserRequests', async (c) => {

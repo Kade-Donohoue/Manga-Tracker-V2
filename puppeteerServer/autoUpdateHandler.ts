@@ -412,12 +412,41 @@ new Worker(
 
       const body = await resp.text();
       console.warn(body);
+      // The server reports the underlying database error (e.g. a constraint) as `cause`
+      let reason = '';
+      try {
+        const parsed = JSON.parse(body) as { cause?: string; message?: string };
+        reason = parsed.cause || parsed.message?.slice(0, 300) || '';
+      } catch {
+        reason = body.slice(0, 300);
+      }
+      if (reason) await log(`ERROR: Server said: ${reason}`);
       // An admin refetch that couldn't be saved has failed; say so instead of reporting success
-      if (force) throw new Error(`Saving the refetched data failed (${resp.status}): ${body.slice(0, 200)}`);
+      if (force) throw new Error(`Saving the refetched data failed (${resp.status}): ${reason}`);
     } else {
       const msg = `${updatesWithNewChapters.length}/${job.data.total} updated, ${totalNewChapters} new chapters, ${totalFailedCount} failed`;
 
       await log(`Database update successful: ${msg}`);
+
+      // Manga whose scraped sourceId belongs to another entry: almost always a duplicate that
+      // needs merging. The server kept their old sourceId so the rest of the batch still saved.
+      const result = (await resp.json().catch(() => ({}))) as {
+        sourceIdConflicts?: { mangaId: string; mangaName: string; wanted: string; kept: string }[];
+      };
+      const conflicts = result.sourceIdConflicts ?? [];
+      for (const c of conflicts) {
+        await log(
+          `WARNING: "${c.mangaName}" (${c.mangaId}) scraped sourceId "${c.wanted}", which another ` +
+            `manga already has; kept "${c.kept}". Likely a duplicate entry to merge.`
+        );
+      }
+      if (conflicts.length > 0 && config.notif.batchFailureNotif) {
+        await sendNotif(
+          `Possible duplicate manga`,
+          `${conflicts.length} manga share a sourceId with another entry: ` +
+            conflicts.map((c) => c.mangaName).join(', ')
+        );
+      }
 
       if (config.notif.batchSuccessNotif) {
         await sendNotif(`Update Success`, msg);
