@@ -1,5 +1,5 @@
 import config from '../config.json';
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, pickMetadata, splitNames, titleList } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -298,7 +298,10 @@ export async function getManga(
       images: images,
       specialFetchData: null,
       sourceId: overviewUrl.split('/').at(-1) || 'Unknown',
-      author: pickMetadata(author, job.data.author),
+      // "Kenkyo Na Circle, Kokuzawa Yousuke"
+      authors: splitNames(author),
+      // Manganato doesn't list alternative titles
+      titles: titleList(mangaName),
       description: pickMetadata(description, job.data.description),
       source: 'manganato',
     };

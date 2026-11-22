@@ -1,4 +1,4 @@
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, nameList, pickMetadata, titleList } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -182,7 +182,7 @@ export async function getManga(
 
     let title = mangaOverviewData.manga?.title;
     // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
-    let author = '';
+    let authors: string[] = [];
     let description = '';
 
     if (language !== 'en') {
@@ -214,7 +214,8 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (icon || inputDate < oneMonthAgo) {
-      author = mangaOverviewData.manga?.authors || '';
+      // A JSON-encoded array, e.g. '["Yoshihiro Togashi"]'
+      authors = nameList(mangaOverviewData.manga?.authors);
       description = mangaOverviewData.manga?.description || '';
       jobLog('Fetching Image');
 
@@ -245,7 +246,8 @@ export async function getManga(
       images: images,
       specialFetchData: mangaId + `(${language})`,
       sourceId: mangaId + `(${language})`,
-      author: pickMetadata(author, job.data.author),
+      authors,
+      titles: titleList(title, mangaOverviewData.manga?.alt_titles ?? []),
       description: pickMetadata(description, job.data.description),
       source: 'mangaDotNet',
     };

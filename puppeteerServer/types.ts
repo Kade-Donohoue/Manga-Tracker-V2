@@ -9,7 +9,10 @@ export type fetchData = {
   images: { image: Buffer<ArrayBufferLike>; index: number }[];
   specialFetchData: any;
   sourceId: string;
-  author: string;
+  /** Author names; [] when not read this run (the server keeps the stored list). */
+  authors: string[];
+  /** Every title, main one first; [] when not read this run (the server keeps the stored list). */
+  titles: string[];
   description: string;
   source: string;
 };
@@ -57,7 +60,8 @@ export type updateCollector = {
       newChapterCount: number;
       specialFetchData: any;
       sourceId: string;
-      author: string;
+      authors: string[];
+      titles: string[];
       description: string;
     }[];
   };
@@ -120,7 +124,8 @@ export type oldMangaData = {
   coverIndexes: number[];
   maxSavedAt: string;
   specialFetchData: any;
-  author: string;
+  authors: string[];
+  titles: string[];
   description: string;
 };
 

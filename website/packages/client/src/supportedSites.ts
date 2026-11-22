@@ -31,13 +31,18 @@ export function isMangaUrl(url: string): boolean {
  * matches, otherwise the bare hostname (e.g. older manga from since-removed sites).
  */
 export function siteNameForUrl(url: string | null | undefined): string {
-  if (!url) return 'Unknown';
+  return siteForUrl(url).name;
+}
+
+/** The supported site a manga URL belongs to, with its homepage when it's a known site. */
+export function siteForUrl(url: string | null | undefined): { name: string; url?: string } {
+  if (!url) return { name: 'Unknown' };
   let host: string;
   try {
     host = new URL(url).hostname.toLowerCase();
   } catch {
-    return 'Unknown';
+    return { name: 'Unknown' };
   }
   const site = supportedSites.find((s) => s.hosts.some((h) => host.includes(h)));
-  return site?.name ?? host.replace(/^www\./, '');
+  return site ? { name: site.name, url: site.url } : { name: host.replace(/^www\./, '') };
 }

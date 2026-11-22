@@ -27,7 +27,9 @@ import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import IconButton from '@mui/material/IconButton';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import Link from '@mui/material/Link';
 import AppDialog from '../AppDialog';
+import { siteForUrl } from '../../supportedSites';
 import { useUISetting } from '../../hooks/useUiSetting';
 import { useUserCategories } from '../../hooks/useUserCategories';
 
@@ -105,6 +107,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   const layout = bannerLayout ? 'banner' : 'classic';
   const [tab, setTab] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
+  const [altTitlesExpanded, setAltTitlesExpanded] = useState(false);
   const { data: catOptions } = useUserCategories();
 
   // Start each manga on the overview with a collapsed synopsis.
@@ -238,7 +241,9 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   const displayTitle = manga.userTitle ? manga.userTitle : manga.mangaName;
   const coverUrl = `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${coverIndex}`;
   const fallbackCover = `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
-  const author = manga.author ?? null;
+  const author = manga.authors?.length ? manga.authors.join(', ') : null;
+  const site = siteForUrl(manga.urlBase);
+  const altTitles = manga.altTitles ?? [];
   const description = manga.description ?? null;
   const category = catOptions?.find((c) => c.value === manga.userCat);
   const friendCount = friends.data?.length ?? 0;
@@ -342,6 +347,56 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
       )}
     </Box>
   ) : null;
+
+  const ALT_TITLES_SHOWN = 3;
+  const detailsBlock = (
+    <Box
+      component="dl"
+      sx={{
+        m: 0,
+        display: 'grid',
+        gridTemplateColumns: 'auto 1fr',
+        columnGap: 2,
+        rowGap: 0.75,
+        '& dt': { color: 'text.secondary', typography: 'body2' },
+        '& dd': { m: 0, typography: 'body2', minWidth: 0 },
+      }}
+    >
+      <dt>Source</dt>
+      <dd>
+        {site.url ? (
+          <Link href={site.url} target="_blank" rel="noopener noreferrer" underline="hover">
+            {site.name}
+          </Link>
+        ) : (
+          site.name
+        )}
+      </dd>
+      {altTitles.length > 0 && (
+        <>
+          <dt>Also known as</dt>
+          <dd>
+            <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+              {(altTitlesExpanded ? altTitles : altTitles.slice(0, ALT_TITLES_SHOWN)).map((t) => (
+                <Box component="li" key={t} sx={{ overflowWrap: 'anywhere' }}>
+                  {t}
+                </Box>
+              ))}
+            </Box>
+            {altTitles.length > ALT_TITLES_SHOWN && (
+              <Button
+                size="small"
+                onClick={() => setAltTitlesExpanded(!altTitlesExpanded)}
+                sx={{ px: 0, minWidth: 0 }}
+              >
+                {altTitlesExpanded ? 'Show less' : `+${altTitles.length - ALT_TITLES_SHOWN} more`}
+              </Button>
+            )}
+          </dd>
+        </>
+      )}
+    </Box>
+  );
 
   const friendAvatars = (data: typeof friends.data, size: number, max: number) => (
     <AvatarGroup max={max} sx={{ '& .MuiAvatar-root': { width: size, height: size } }}>
@@ -623,6 +678,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
                 {descriptionBlock}
               </Box>
             )}
+            {detailsBlock}
             {friendsRow}
           </>
         ) : (
@@ -658,6 +714,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
             {secondaryButtons}
           </Box>
           {descriptionBlock}
+          {detailsBlock}
           {friendsRow}
         </Box>
       </Box>

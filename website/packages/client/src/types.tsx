@@ -30,8 +30,13 @@ export interface mangaDetails {
   currentChap: number;
   userTitle: string | null;
   userCoverIndex: number;
+  /** Empty until the source site has provided them. */
+  authors?: string[];
+  /** Other titles the series is known by (not including mangaName). */
+  altTitles?: string[];
+  /** Internal source id, e.g. 'mangaDotNet'; use siteNameForUrl(urlBase) for display. */
+  source?: string;
   /** null when the source site hasn't provided one yet. */
-  author?: string | null;
   description?: string | null;
   friends: {
     userID: string;

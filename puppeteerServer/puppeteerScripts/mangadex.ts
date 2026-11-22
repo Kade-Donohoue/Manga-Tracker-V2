@@ -1,4 +1,4 @@
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, pickMetadata, titleList } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -144,7 +144,7 @@ export async function getManga(
 
     let title = getEnglishTitle(overViewData.data);
     // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
-    let author = '';
+    let authors: string[] = [];
     let description = '';
 
     if (language !== 'en') {
@@ -188,11 +188,10 @@ export async function getManga(
 
       const attrs = overViewData.data.attributes;
       description = attrs.description?.en || Object.values(attrs.description ?? {})[0] || '';
-      author = overViewData.data.relationships
+      authors = overViewData.data.relationships
         .filter((rel) => rel.type === 'author')
-        .map((rel) => (rel.attributes as { name?: string } | undefined)?.name)
-        .filter(Boolean)
-        .join(', ');
+        .map((rel) => (rel.attributes as { name?: string } | undefined)?.name ?? '')
+        .filter(Boolean);
 
       let coverID =
         overViewData.data.relationships.find((relation) => relation.type === 'cover_art')?.id || '';
@@ -242,7 +241,12 @@ export async function getManga(
       images: images,
       specialFetchData: mangaId + `(${language})`,
       sourceId: mangaId + `(${language})`,
-      author: pickMetadata(author, job.data.author),
+      authors,
+      // The main title (in every language it has), then the alternatives
+      titles: titleList(title, [
+        ...Object.values(overViewData.data.attributes.title ?? {}),
+        ...(overViewData.data.attributes.altTitles ?? []).flatMap((alt) => Object.values(alt)),
+      ]),
       description: pickMetadata(description, job.data.description),
       source: 'mangadex',
     };

@@ -1,4 +1,4 @@
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, pickMetadata, titleList } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -289,7 +289,9 @@ export async function getManga(
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     let title: string = job.data.mangaName || '';
     // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
-    let author = '';
+    let authors: string[] = [];
+    let altTitles: string[] = [];
+    let titlesRead = false;
     let description = '';
     // var iconBuffer:Buffer|null|undefined = null
     if (icon || inputDate < oneMonthAgo) {
@@ -300,17 +302,31 @@ export async function getManga(
         timeout: 30000,
       });
 
-      author = await page.evaluate(() => {
+      authors = await page.evaluate(() => {
         const blocks = Array.from(document.querySelectorAll('div.mpage__detail'));
         const authorBlock = blocks.find(
           (b) => b.querySelector('dt')?.textContent?.trim() === 'Authors'
         );
-        if (!authorBlock) return '';
+        if (!authorBlock) return [];
         return Array.from(authorBlock.querySelectorAll('dd a'))
           .map((a) => (a.textContent ?? '').trim())
-          .filter(Boolean)
-          .join(', ');
+          .filter(Boolean);
       });
+
+      // The page embeds its data as JSON; the manga's entry is under a ["manga","detail",id] key
+      altTitles = await page
+        .evaluate(() => {
+          const raw = document.getElementById('initial-data')?.textContent;
+          if (!raw) return [];
+          const queries: Record<string, any> = JSON.parse(raw)?.queries ?? {};
+          const key = Object.keys(queries).find(
+            (k) => k.startsWith('["manga","detail"')
+          );
+          const titles = key ? queries[key]?.altTitles : null;
+          return Array.isArray(titles) ? titles.map(String) : [];
+        })
+        .catch(() => []);
+      titlesRead = true;
 
       description = await page
         .$eval('.mpage__desc', (el) => (el as HTMLElement).innerHTML)
@@ -396,7 +412,9 @@ export async function getManga(
       images: images,
       specialFetchData: '',
       sourceId: mangaId,
-      author: pickMetadata(author, job.data.author),
+      authors,
+      // Only read with the cover; [] keeps the stored titles
+      titles: titlesRead ? titleList(title, altTitles) : [],
       description: pickMetadata(description, job.data.description),
       source: 'comix',
     };

@@ -145,7 +145,13 @@ export default function Tracked() {
     // Filter by search using Fuse.js
     if (currentSearch.trim() !== '') {
       const fuse = new Fuse(rawList, {
-        keys: ['mangaName'],
+        // Alternative titles count, but a match on the main/custom title ranks higher
+        keys: [
+          { name: 'userTitle', weight: 2 },
+          { name: 'mangaName', weight: 2 },
+          { name: 'altTitles', weight: 1 },
+          { name: 'authors', weight: 0.5 },
+        ],
         threshold: 0.4,
       });
       rawList = fuse.search(currentSearch).map((result) => result.item);

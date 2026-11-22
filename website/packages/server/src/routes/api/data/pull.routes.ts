@@ -6,11 +6,9 @@ import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
 import { isTrackingMangaSchema, updateUserCategoriesSchema } from '@/schemas/zodSchemas';
 import { getLiveUserStats } from '@/utils';
+import { altTitles, parseList } from '@/mangaMetadata';
 
 const pullRouter = createRouter();
-
-/** Default value of mangaData.author (see db/schema.ts). */
-const UNKNOWN_AUTHOR = 'Unknown Author';
 
 pullRouter.post('/getUserManga', async (c) => {
   const db = createDb(c.env);
@@ -48,7 +46,9 @@ pullRouter.post('/getUserManga', async (c) => {
       userCoverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
-      author: mangaData.author,
+      source: mangaData.source,
+      authors: mangaData.authors,
+      titles: mangaData.titles,
       description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
@@ -93,10 +93,11 @@ pullRouter.post('/getUserManga', async (c) => {
     mangaIdFriendList[mangaId].push({ userID, avatarUrl: avatarUrl, userName });
   });
 
-  const compiledMangaList = manga.map((manga) => ({
+  const compiledMangaList = manga.map(({ titles, ...manga }) => ({
     ...manga,
-    // Column defaults mean "not scraped yet"; send null so clients can hide them.
-    author: manga.author && manga.author !== UNKNOWN_AUTHOR ? manga.author : null,
+    authors: parseList(manga.authors),
+    altTitles: altTitles(manga.mangaName, titles),
+    // Column default means "not scraped yet"; send null so clients can hide it.
     description: manga.description?.trim() ? manga.description : null,
     slugList: manga.slugList.split(','),
     chapterTextList: manga.chapterTextList.split(','),
@@ -126,7 +127,9 @@ pullRouter.post('/getManga/:mangaId', async (c) => {
       coverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
-      author: mangaData.author,
+      source: mangaData.source,
+      authors: mangaData.authors,
+      titles: mangaData.titles,
       description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
@@ -136,7 +139,15 @@ pullRouter.post('/getManga/:mangaId', async (c) => {
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)))
     .get();
 
-  return c.json({ mangaDetails: manga });
+  if (!manga) return c.json({ mangaDetails: manga });
+  const { titles, authors, ...rest } = manga;
+  return c.json({
+    mangaDetails: {
+      ...rest,
+      authors: parseList(authors),
+      altTitles: altTitles(manga.mangaName, titles),
+    },
+  });
 });
 
 pullRouter.post('/pullUserCategories', async (c) => {

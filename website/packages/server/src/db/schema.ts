@@ -146,7 +146,12 @@ export const mangaData = sqliteTable(
     specialFetchData: text('specialFetchData'),
     sourceId: text('sourceId').unique(),
     description: text('description').notNull().default(''),
+    /** @deprecated Replaced by `authors`; no longer read or written. Drop in a later migration. */
     author: text('author').notNull().default('Unknown Author'),
+    /** JSON array of author names; '[]' until scraped. */
+    authors: text('authors').notNull().default('[]'),
+    /** JSON array of every known title. The first one is the main title and matches mangaName. */
+    titles: text('titles').notNull().default('[]'),
   }
   // (table) => [unique('mangaData_Unique').on(table.sourceId, table.source)] // got tired fighting migration will get working later... maybe
 );

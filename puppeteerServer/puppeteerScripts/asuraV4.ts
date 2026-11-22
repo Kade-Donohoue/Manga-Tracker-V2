@@ -1,4 +1,4 @@
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, pickMetadata, splitNames, titleList } from '../util';
 import config from '../config.json';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
@@ -203,9 +203,16 @@ export async function getManga(
     await job.updateProgress(30);
 
     const title = await page.evaluate(() => document.title.split('|')[0].trim());
+    // "Mugang: The Path of Shaman • Wudang's Cheater Martial • 武當奇俠 • ..."
+    const altTitles = splitNames(
+      await page
+        .$eval('#alt-titles', (el) => (el as HTMLElement).textContent ?? '')
+        .catch(() => ''),
+      '•'
+    );
 
     // Filled in below, only when the cover is fetched; otherwise the stored values are kept.
-    let author = '';
+    let authors: string[] = [];
     let description = '';
 
     // const overViewURL = await page.$eval('div > a.gap-3', (el: HTMLAnchorElement) => el.href); //No Longer Used?
@@ -241,12 +248,11 @@ export async function getManga(
       jobLog('Starting Icon Fetch');
 
       // Still on the overview page: author links to /browse?author=..., full synopsis is #description-text
-      ({ author, description } = await page.evaluate(() => ({
-        author: Array.from(document.querySelectorAll('a[href^="/browse?author="]'))
+      ({ authors, description } = await page.evaluate(() => ({
+        authors: Array.from(document.querySelectorAll('a[href^="/browse?author="]'))
           .map((a) => (a.textContent ?? '').trim())
           .filter(Boolean)
-          .filter((name, i, all) => all.indexOf(name) === i)
-          .join(', '),
+          .filter((name, i, all) => all.indexOf(name) === i),
         description: (document.querySelector('#description-text') as HTMLElement | null)?.innerHTML ?? '',
       })));
 
@@ -290,7 +296,8 @@ export async function getManga(
       images: images,
       specialFetchData: 'Pain Site',
       sourceId: sourceId,
-      author: pickMetadata(author, job.data.author),
+      authors,
+      titles: titleList(title, altTitles),
       description: pickMetadata(description, job.data.description),
       source: 'asura',
     };

@@ -1,5 +1,5 @@
 import config from '../config.json';
-import {createJobLogger, match, pickMetadata } from '../util';
+import { createJobLogger, match, pickMetadata, titleList } from '../util';
 import sharp from 'sharp';
 import { getBrowser } from '../jobQueue';
 import { CheckResult, fetchData, SiteQueue } from '../types';
@@ -199,7 +199,7 @@ export async function getManga(
     await job.updateProgress(40);
 
     // Kept only when the cover is fetched (or the manga is new); otherwise the stored values stay.
-    let author = '';
+    let authors: string[] = [];
     let description = '';
 
     let inputDate = new Date();
@@ -212,7 +212,7 @@ export async function getManga(
 
     let images: { image: Buffer<ArrayBufferLike>; index: number }[] = [];
     if (!job.data.update || pullCoverImages) {
-      author = (titleData.data.authors ?? []).map((a) => a.title).filter(Boolean).join(', ');
+      authors = (titleData.data.authors ?? []).map((a) => a.title).filter(Boolean);
       description = titleData.data.synopsisHtml || '';
       jobLog('Loading Volume html');
 
@@ -267,7 +267,8 @@ export async function getManga(
       images: images,
       specialFetchData: 'N/A',
       sourceId: titleData.data.id.toString() || 'Unknown',
-      author: pickMetadata(author, job.data.author),
+      authors,
+      titles: titleList(mangaName, titleData.data.altTitles ?? []),
       description: pickMetadata(description, job.data.description),
       source: 'mangafire',
     };

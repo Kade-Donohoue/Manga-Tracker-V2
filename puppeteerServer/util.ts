@@ -163,6 +163,50 @@ export function cleanMetadataText(input: string | null | undefined): string {
   return text;
 }
 
+/**
+ * Tidy a scraped list of names or titles: decode entities, collapse whitespace, drop blanks and
+ * placeholders, and remove case-insensitive duplicates (first one wins).
+ */
+export function cleanList(values: readonly (string | null | undefined)[] | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values ?? []) {
+    const text = cleanMetadataText(value).replace(/\s+/g, ' ');
+    const key = text.toLowerCase();
+    if (!text || PLACEHOLDER_METADATA.has(key) || key === 'unknown title' || seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+/** Names from a field that may be an array, a JSON-encoded array (MangaDot), or "A, B" text. */
+export function nameList(value: unknown): string[] {
+  if (Array.isArray(value)) return cleanList(value.map(String));
+  if (typeof value !== 'string') return [];
+  const text = value.trim();
+  if (text.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return cleanList(parsed.map(String));
+    } catch {}
+  }
+  return splitNames(text);
+}
+
+/** Split "A, B" style text into names. */
+export function splitNames(text: string | null | undefined, separator: string | RegExp = ',') {
+  return cleanList((text ?? '').split(separator));
+}
+
+/**
+ * Every title for a manga: the main one first, then the site's alternatives. A scraper that
+ * didn't read the alternatives this run should send [] instead, which keeps the stored list.
+ */
+export function titleList(mainTitle: string, alternatives: readonly (string | null | undefined)[] = []) {
+  return cleanList([mainTitle, ...alternatives]);
+}
+
 /** Values the database uses for "no author/description yet"; never worth keeping over fresh data. */
 const PLACEHOLDER_METADATA = new Set(['', 'unknown', 'unknown author', 'no description available']);
 

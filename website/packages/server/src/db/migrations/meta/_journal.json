@@ -64,6 +64,13 @@
       "when": 1794787325136,
       "tag": "0008_lovely_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1795317811971,
+      "tag": "0009_lumpy_blue_blade",
+      "breakpoints": true
     }
   ]
 }

@@ -27,7 +27,9 @@ export interface AdminManga {
   source: string;
   sourceId: string | null;
   updateTime: string;
-  author: string;
+  authors: string[];
+  /** Every title, main one first */
+  titles: string[];
   description: string;
 }
 
@@ -158,7 +160,8 @@ export default function MangaCorrection({
                 ? 'Cover updated.'
                 : 'No cover was returned.') +
             (updated
-              ? ` Author: ${isPlaceholder(updated.author) ? 'not found' : updated.author}; description: ${
+              ? ` Authors: ${updated.authors.length ? updated.authors.join(', ') : 'not found'}; ` +
+                `${Math.max(0, updated.titles.length - 1)} alternative titles; description: ${
                   isPlaceholder(updated.description) ? 'not found' : 'saved'
                 }.`
               : ''),
@@ -292,9 +295,19 @@ export default function MangaCorrection({
             >
               <Typography variant="body2">
                 <Box component="span" sx={{ color: 'text.secondary' }}>
-                  Author:{' '}
+                  Authors:{' '}
                 </Box>
-                {isPlaceholder(selected.author) ? <em>not set</em> : selected.author}
+                {selected.authors.length ? selected.authors.join(', ') : <em>not set</em>}
+              </Typography>
+              <Typography variant="body2">
+                <Box component="span" sx={{ color: 'text.secondary' }}>
+                  Alternative titles:{' '}
+                </Box>
+                {selected.titles.length > 1 ? (
+                  selected.titles.slice(1).join(' · ')
+                ) : (
+                  <em>none</em>
+                )}
               </Typography>
               <Typography
                 variant="body2"

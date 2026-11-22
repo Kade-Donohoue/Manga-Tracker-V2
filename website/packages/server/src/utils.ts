@@ -196,7 +196,7 @@ export function base64UrlEncode(str: string) {
 
 const MAX_SQL_SIZE = 90 * 1024; // Leave ~10KB safety margin
 const MAX_VARIABLES = 95;
-const MANGA_DATA_PARAMS = 12;
+const MANGA_DATA_PARAMS = 13;
 
 export function estimateRowSize(m: UpdateData): number {
   // Rough estimate of the SQL generated for this row.
@@ -207,7 +207,10 @@ export function estimateRowSize(m: UpdateData): number {
     (m.urlBase?.length ?? 0) +
     (m.slugList?.length ?? 0) +
     (m.chapterTextList?.length ?? 0) +
-    (m.specialFetchData?.length ?? 0)
+    (m.specialFetchData?.length ?? 0) +
+    (m.description?.length ?? 0) +
+    JSON.stringify(m.authors ?? m.author ?? '').length +
+    JSON.stringify(m.titles ?? []).length
   );
 }
 

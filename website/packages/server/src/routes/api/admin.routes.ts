@@ -21,6 +21,12 @@ import {
   updateDataSchema,
 } from '@/schemas/zodSchemas';
 import { chunkArray, chunkByEstimatedSize, estimateRowSize } from '@/utils';
+import {
+  keepUnlessEmptyList,
+  parseList,
+  splitLegacyAuthor,
+  titleList,
+} from '@/mangaMetadata';
 
 const adminRouter = createRouter();
 
@@ -39,7 +45,8 @@ adminRouter.get('/getAllManga', async (c) => {
       maxSavedAt: max(coverImages.savedAt),
       maxCoverIndex: max(coverImages.coverIndex),
       specialFetchData: mangaData.specialFetchData,
-      author: mangaData.author,
+      authors: mangaData.authors,
+      titles: mangaData.titles,
       description: mangaData.description,
     })
     .from(mangaData)
@@ -47,7 +54,13 @@ adminRouter.get('/getAllManga', async (c) => {
     .groupBy(mangaData.mangaId)
     .all();
 
-  return c.json({ data: rows });
+  return c.json({
+    data: rows.map((row) => ({
+      ...row,
+      authors: parseList(row.authors),
+      titles: parseList(row.titles),
+    })),
+  });
 });
 
 adminRouter.get('/getMangas/:mangaIds', async (c) => {
@@ -104,6 +117,11 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
   console.log(fetchData);
   console.log(newMangaData);
 
+  const authors = JSON.stringify(
+    newMangaData.authors ?? splitLegacyAuthor(newMangaData.author)
+  );
+  const titles = JSON.stringify(titleList(newMangaData.mangaName, newMangaData.titles));
+
   let newMangaId = crypto.randomUUID();
   const mangaId = await db
     .insert(mangaData)
@@ -118,7 +136,8 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
       specialFetchData: newMangaData.specialFetchData,
       updateTime: sql`CURRENT_TIMESTAMP`,
       sourceId: newMangaData.sourceId,
-      author: newMangaData.author,
+      authors,
+      titles,
       description: newMangaData.description,
       source: newMangaData.source,
     })
@@ -132,7 +151,8 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
         specialFetchData: newMangaData.specialFetchData,
         updateTime: sql`CURRENT_TIMESTAMP`,
         // useAltStatCalc: false,
-        author: newMangaData.author,
+        authors: keepUnlessEmptyList(mangaData.authors, 'authors'),
+        titles: keepUnlessEmptyList(mangaData.titles, 'titles'),
         description: newMangaData.description,
       },
     })
@@ -248,7 +268,7 @@ adminRouter.post('/userMangaFailed/:fetchId', async (c) => {
  * Upsert SET expression: take the incoming value unless it's blank or one of the placeholder
  * defaults, in which case keep the stored one.
  */
-function keepUnlessPlaceholder(column: AnySQLiteColumn, name: 'author' | 'description') {
+function keepUnlessPlaceholder(column: AnySQLiteColumn, name: 'description') {
   const incoming = sql.raw(`excluded.${name}`);
   return sql`CASE WHEN TRIM(COALESCE(${incoming}, '')) = ''
     OR LOWER(TRIM(${incoming})) IN ('unknown', 'unknown author', 'no description available')
@@ -283,7 +303,9 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           specialFetchData: m.specialFetchData,
           updateTime: new Date().toISOString(),
           sourceId: m.sourceId,
-          author: m.author,
+          // '[]' = not read this time; the upsert keeps the stored list
+          authors: JSON.stringify(m.authors ?? splitLegacyAuthor(m.author)),
+          titles: JSON.stringify(m.titles?.length ? titleList(m.mangaName, m.titles) : []),
           description: m.description,
         }))
       )
@@ -299,7 +321,8 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           updateTime: sql`CURRENT_TIMESTAMP`,
           // Scrapers only send fresh values when they fetched the cover; never overwrite stored
           // text with a blank or placeholder.
-          author: keepUnlessPlaceholder(mangaData.author, 'author'),
+          authors: keepUnlessEmptyList(mangaData.authors, 'authors'),
+          titles: keepUnlessEmptyList(mangaData.titles, 'titles'),
           description: keepUnlessPlaceholder(mangaData.description, 'description'),
           ...(updateStaticValues && {
             source: sql`excluded.source`,
@@ -417,16 +440,21 @@ const adminMangaFields = {
   source: mangaData.source,
   sourceId: mangaData.sourceId,
   updateTime: mangaData.updateTime,
-  author: mangaData.author,
+  authors: mangaData.authors,
+  titles: mangaData.titles,
   description: mangaData.description,
 };
 
-function toAdminManga(row: { slugList: string } & Record<string, unknown>) {
-  const { slugList, ...rest } = row;
+function toAdminManga(
+  row: { slugList: string; authors: string; titles: string } & Record<string, unknown>
+) {
+  const { slugList, authors, titles, ...rest } = row;
   const slugs = slugList.split(',').map((slug) => slug.trim());
   const firstSlug = slugs[0] ?? '';
   return {
     ...rest,
+    authors: parseList(authors),
+    titles: parseList(titles),
     firstSlug,
     firstChapterUrl: `${rest.urlBase ?? ''}${firstSlug}`,
     chapterCount: slugs.filter(Boolean).length,
@@ -450,6 +478,7 @@ adminRouter.get('/searchManga', async (c) => {
         eq(mangaData.mangaId, q),
         eq(mangaData.sourceId, q),
         likeEscaped(mangaData.mangaName),
+        likeEscaped(mangaData.titles),
         likeEscaped(mangaData.urlBase)
       )
     )

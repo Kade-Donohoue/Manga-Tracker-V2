@@ -126,7 +126,11 @@ const newMangaData = z.object({
   currentIndex: z.coerce.number(),
   specialFetchData: z.any().nullable(),
   sourceId: z.string().min(1),
-  author: z.string().min(0).default('Unknown'),
+  /** Author names. Older scrapers send `author` (one string) instead. */
+  authors: z.array(z.string()).optional(),
+  author: z.string().optional(),
+  /** Every known title, main one first. */
+  titles: z.array(z.string()).optional(),
   description: z.string().default('Unknown'),
   source: z.string().min(1),
 });
@@ -154,8 +158,14 @@ export const updateData = z.array(
     specialFetchData: z.any().nullable(),
     sourceId: z.string().min(1),
     source: z.string().min(1),
-    /** Only re-scraped alongside the cover; '' means "keep what's stored". */
-    author: z.string().optional().default(''),
+    /**
+     * Only re-scraped alongside the cover; empty or missing means "keep what's stored". Older
+     * scrapers send `author` (one string) instead of `authors`.
+     */
+    authors: z.array(z.string()).optional(),
+    author: z.string().optional(),
+    /** Every known title, main one first; empty or missing means "keep what's stored". */
+    titles: z.array(z.string()).optional(),
     description: z.string().optional().default(''),
   })
 );
