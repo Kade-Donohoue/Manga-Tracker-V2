@@ -1,4 +1,4 @@
-import { eq, and, or, SQL, sql, desc, gte, inArray, ne } from 'drizzle-orm';
+import { eq, and, or, SQL, sql, desc, gte, inArray, ne, getTableColumns } from 'drizzle-orm';
 import { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from '@/db/schema';
 import {
@@ -202,7 +202,12 @@ export function base64UrlEncode(str: string) {
 
 const MAX_SQL_SIZE = 90 * 1024; // Leave ~10KB safety margin
 const MAX_VARIABLES = 95;
-const MANGA_DATA_PARAMS = 13;
+/**
+ * Bound values one mangaData row can add to an insert. Drizzle binds a value for every column it
+ * writes, including schema defaults for columns we don't set (e.g. useAltStatCalc), so count every
+ * column: an upper bound that stays right when columns are added.
+ */
+const MANGA_DATA_PARAMS = Object.keys(getTableColumns(schema.mangaData)).length;
 
 export function estimateRowSize(m: UpdateData): number {
   // Rough estimate of the SQL generated for this row.

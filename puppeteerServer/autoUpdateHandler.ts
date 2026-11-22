@@ -403,6 +403,9 @@ new Worker(
       }
     );
 
+    // Set when saving to the database fails; the job still uploads covers, then fails with this
+    let saveError: string | null = null;
+
     if (!resp.ok) {
       await log(`ERROR: Failed to send update data: ${resp.status} ${resp.statusText}`);
 
@@ -423,6 +426,10 @@ new Worker(
       if (reason) await log(`ERROR: Server said: ${reason}`);
       // An admin refetch that couldn't be saved has failed; say so instead of reporting success
       if (force) throw new Error(`Saving the refetched data failed (${resp.status}): ${reason}`);
+      // The server saves in chunks, so earlier chunks may have been written before the failure
+      saveError =
+        `Saving updates to the database failed (${resp.status}): ${reason || resp.statusText}. ` +
+        'Some manga in this batch may not have been saved.';
     } else {
       const msg = `${updatesWithNewChapters.length}/${job.data.total} updated, ${totalNewChapters} new chapters, ${totalFailedCount} failed`;
 
@@ -482,6 +489,10 @@ new Worker(
     );
 
     if (totalImages === 0) {
+      if (saveError) {
+        await log(`Batch FAILED: ${saveError}`);
+        throw new Error(saveError);
+      }
       await log('Batch complete: no images to save');
 
       await job.updateProgress({
@@ -582,6 +593,11 @@ new Worker(
     );
 
     await log(`Total batch runtime: ${totalElapsedSeconds}s`);
+
+    if (saveError) {
+      await log(`Batch FAILED: ${saveError}`);
+      throw new Error(saveError);
+    }
 
     return {
       total: results.length,
