@@ -17,6 +17,7 @@ import { alpha } from '@mui/material/styles';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { useUISetting } from '../../hooks/useUiSetting';
+import { readingProgress } from './readingProgress';
 
 interface Props {
   data: mangaDetails;
@@ -51,11 +52,6 @@ export default function SeriesCard({
     );
   };
 
-  const checkIndexInRange = (index: number, listLength: number) => {
-    if (index < 0) return 0;
-    if (index < listLength) return index;
-    return listLength - 1;
-  };
 
   const handleAuxClick = (event: React.MouseEvent, mangaId: string) => {
     if (!data) return;
@@ -68,29 +64,14 @@ export default function SeriesCard({
     }
   };
 
-  const currentChapterStr = data.chapterTextList[
-    checkIndexInRange(data.currentIndex, data.chapterTextList.length)
-  ]
-    .match(/[0-9.]+/g)
-    ?.join('.');
-  const totalChaptersStr = data.chapterTextList[data.chapterTextList.length - 1]
-    .match(/[0-9.]+/g)
-    ?.join('.');
-
-  const currentChapter = currentChapterStr ? parseFloat(currentChapterStr) : 0;
-  const totalChapters = totalChaptersStr ? parseFloat(totalChaptersStr) : 0;
-
-  const progress =
-    typeof currentChapter === 'number' && typeof totalChapters === 'number' && totalChapters > 0
-      ? Math.max(0, Math.min(100, (currentChapter / totalChapters) * 100))
-      : 0;
+  const { current: currentChapter, latest: totalChapters, unread, percent: progress } =
+    readingProgress(data);
 
   const coverIndex =
     data.userCoverIndex != null && data.userCoverIndex >= 0
       ? data.userCoverIndex
       : (data.imageIndexes ?? 0);
 
-  const unread = Math.max(0, data.chapterTextList.length - data.currentIndex - 1);
   const category = data.userCat ? findCat(data.userCat) : null;
   const title = data.userTitle ? data.userTitle : data.mangaName;
   const friends = data.friends.filter((val) => val);

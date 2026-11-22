@@ -30,6 +30,7 @@ import Tabs from '@mui/material/Tabs';
 import Link from '@mui/material/Link';
 import AppDialog from '../AppDialog';
 import { siteForUrl } from '../../supportedSites';
+import { readingProgress } from './readingProgress';
 import { useUISetting } from '../../hooks/useUiSetting';
 import { useUserCategories } from '../../hooks/useUserCategories';
 
@@ -160,9 +161,8 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     key: index,
   }));
   const chaptersDesc = [...chapters].reverse();
-  const latestIndex = chapters.length - 1;
-  const unread = Math.max(0, latestIndex - manga.currentIndex);
-  const progress = chapters.length > 0 ? ((manga.currentIndex + 1) / chapters.length) * 100 : 0;
+  const reading = readingProgress(manga);
+  const { unread, percent: progress } = reading;
   const nextChapter = chapters[manga.currentIndex + 1] ?? chapters.at(-1);
 
   const handleChapterClick = (url: string) => {
@@ -307,10 +307,10 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
         <Typography variant="h6" component="p">
-          {manga.chapterTextList[manga.currentIndex] ?? '—'}
+          {reading.current ?? '—'}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          of {manga.chapterTextList[latestIndex] ?? '—'}
+          of {reading.latest ?? '—'}
         </Typography>
         {unread > 0 && (
           <Chip size="small" color="primary" label={`${unread} unread`} sx={{ ml: 'auto' }} />
@@ -673,7 +673,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
                 },
               }}
             >
-              <InfoStat label="Read" value={manga.currentIndex + 1} />
+              <InfoStat label="Read" value={reading.read} />
               <InfoStat label="Chapters" value={chapters.length} />
               <InfoStat label="Unread" value={unread} />
               <InfoStat label="Friends" value={friendCount} />
