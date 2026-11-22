@@ -243,7 +243,10 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   const fallbackCover = `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
   const author = manga.authors?.length ? manga.authors.join(', ') : null;
   const site = siteForUrl(manga.urlBase);
-  const altTitles = manga.altTitles ?? [];
+  // Shown small under the main title: the site's title when the user renamed the series,
+  // otherwise the first alternative title. "Also known as" lists the rest.
+  const secondaryTitle = manga.userTitle ? manga.mangaName : (manga.altTitles?.[0] ?? null);
+  const altTitles = manga.userTitle ? (manga.altTitles ?? []) : (manga.altTitles ?? []).slice(1);
   const description = manga.description ?? null;
   const category = catOptions?.find((c) => c.value === manga.userCat);
   const friendCount = friends.data?.length ?? 0;
@@ -599,9 +602,15 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
             >
               {titleText}
             </Typography>
-            {manga.userTitle && (
-              <Typography variant="body2" color="text.secondary" noWrap>
-                {manga.mangaName}
+            {secondaryTitle && (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                noWrap
+                title={secondaryTitle}
+                sx={{ mt: 0.25 }}
+              >
+                {secondaryTitle}
               </Typography>
             )}
             {author && (
@@ -694,12 +703,24 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
       open={open}
       onClose={onUnsetManga}
       maxWidth="md"
-      title={titleText}
-      subtitle={
-        [manga.userTitle ? manga.mangaName : null, author ? `by ${author}` : null]
-          .filter(Boolean)
-          .join(' · ') || undefined
+      title={
+        <>
+          {titleText}
+          {secondaryTitle && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              noWrap
+              title={secondaryTitle}
+              component="span"
+              sx={{ display: 'block', mt: 0.25, fontWeight: 400 }}
+            >
+              {secondaryTitle}
+            </Typography>
+          )}
+        </>
       }
+      subtitle={author ? `by ${author}` : undefined}
       actions={footer}
     >
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 3 }}>
