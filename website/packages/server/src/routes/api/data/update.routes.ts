@@ -77,10 +77,13 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
 
   const chapterTextList = row.chapterTextList.split(',') as string[];
 
-  const chaptersRead = Math.max(
-    0,
-    parseFloat(chapterTextList[newIndex]) - parseFloat(chapterTextList[row.oldIndex])
-  );
+  // An index outside the list (e.g. after the chapter list shrank, or -1 for "not started")
+  // has no chapter number; count from/to 0 rather than storing NaN.
+  const chapterNumber = (index: number) => {
+    const n = parseFloat(chapterTextList[index] ?? '');
+    return Number.isFinite(n) ? n : 0;
+  };
+  const chaptersRead = Math.max(0, chapterNumber(newIndex) - chapterNumber(row.oldIndex));
 
   const newCurrentChap = chapterTextList[newIndex] ?? 'chapter unknown';
 

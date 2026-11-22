@@ -64,3 +64,32 @@ export function keepUnlessEmptyList(column: AnySQLiteColumn, name: 'authors' | '
   const incoming = sql.raw(`excluded.${name}`);
   return sql`CASE WHEN COALESCE(${incoming}, '[]') IN ('', '[]') THEN ${column} ELSE ${incoming} END`;
 }
+
+/**
+ * Users' read positions are indexes into a manga's chapter list, so when the list changes
+ * (chapters inserted, removed or deduplicated) an index can point at the wrong chapter or past
+ * the end. Map an index from the old list to the new one:
+ *  - the chapter (by slug) the user was on, if it still exists;
+ *  - otherwise the last chapter numbered at or below it (-1 if there is none);
+ *  - an index already past the end of the old list is clamped to the new last chapter.
+ * Returns the index unchanged for "not started" (-1).
+ */
+export function remapReadIndex(
+  index: number,
+  old: { slugs: string[]; texts: string[] },
+  next: { slugs: string[]; texts: string[] }
+): number {
+  if (index < 0 || next.slugs.length === 0) return index;
+  if (index >= old.slugs.length) return Math.min(index, next.slugs.length - 1);
+
+  const bySlug = next.slugs.lastIndexOf(old.slugs[index]);
+  if (bySlug !== -1) return bySlug;
+
+  const number = parseFloat(old.texts[index] ?? '');
+  if (!Number.isFinite(number)) return Math.min(index, next.slugs.length - 1);
+  let best = -1;
+  next.texts.forEach((text, i) => {
+    if (parseFloat(text) <= number) best = i;
+  });
+  return best;
+}

@@ -11,7 +11,7 @@ import {
 import { createRouter } from '@/lib/create-app';
 import { requireAuth } from '@/middlewares/require-auth';
 import { requireAdmin } from '@/middlewares/require-admin';
-import { desc, eq, inArray, max, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, max, or, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { zValidator } from '@hono/zod-validator';
 import {
@@ -24,6 +24,7 @@ import { chunkArray, chunkByEstimatedSize, estimateRowSize } from '@/utils';
 import {
   keepUnlessEmptyList,
   parseList,
+  remapReadIndex,
   splitLegacyAuthor,
   titleList,
 } from '@/mangaMetadata';
@@ -275,6 +276,69 @@ function keepUnlessPlaceholder(column: AnySQLiteColumn, name: 'description') {
     THEN ${column} ELSE ${incoming} END`;
 }
 
+/**
+ * After chapter lists change, keep every reader on the chapter they were on (see remapReadIndex).
+ * Only manga whose slug list actually changed are looked at.
+ */
+async function realignReadPositions(
+  db: ReturnType<typeof createDb>,
+  before: { mangaId: string; slugList: string; chapterTextList: string }[],
+  after: { mangaId: string; slugList: string; chapterTextList: string }[]
+) {
+  const split = (list: string) => list.split(',').map((s) => s.trim());
+  const oldById = new Map(before.map((m) => [m.mangaId, m]));
+  const changed = after.filter((m) => {
+    const old = oldById.get(m.mangaId);
+    return old && old.slugList !== m.slugList;
+  });
+  if (changed.length === 0) return;
+
+  const readers = await db
+    .select({
+      userID: userData.userID,
+      mangaId: userData.mangaId,
+      currentIndex: userData.currentIndex,
+    })
+    .from(userData)
+    .where(
+      inArray(
+        userData.mangaId,
+        changed.map((m) => m.mangaId)
+      )
+    )
+    .all();
+
+  const lists = new Map(
+    changed.map((m) => {
+      const old = oldById.get(m.mangaId)!;
+      return [
+        m.mangaId,
+        {
+          old: { slugs: split(old.slugList), texts: split(old.chapterTextList) },
+          next: { slugs: split(m.slugList), texts: split(m.chapterTextList) },
+        },
+      ];
+    })
+  );
+
+  const updates = readers.flatMap((r) => {
+    const l = lists.get(r.mangaId);
+    if (!l) return [];
+    const newIndex = remapReadIndex(r.currentIndex, l.old, l.next);
+    if (newIndex === r.currentIndex) return [];
+    return [
+      db
+        .update(userData)
+        .set({ currentIndex: newIndex, currentChap: l.next.texts[newIndex] ?? '0' })
+        .where(and(eq(userData.userID, r.userID), eq(userData.mangaId, r.mangaId))),
+    ];
+  });
+
+  for (const chunk of chunkArray(updates, 50)) {
+    await db.batch(chunk as [(typeof chunk)[number], ...typeof chunk]);
+  }
+}
+
 adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c) => {
   const db = createDb(c.env);
   const { newData, updateStaticValues } = c.req.valid('json');
@@ -289,6 +353,22 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
     [];
 
   for (const batch of batches) {
+    // Chapter lists as they were, to move users' read positions along with any changes
+    const before = await db
+      .select({
+        mangaId: mangaData.mangaId,
+        slugList: mangaData.slugList,
+        chapterTextList: mangaData.chapterTextList,
+      })
+      .from(mangaData)
+      .where(
+        inArray(
+          mangaData.mangaId,
+          batch.map((m) => m.mangaId)
+        )
+      )
+      .all();
+
     const written = await db
       .insert(mangaData)
       .values(
@@ -334,6 +414,8 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
         },
       })
       .returning({ mangaId: mangaData.mangaId, sourceId: mangaData.sourceId });
+
+    await realignReadPositions(db, before, batch);
 
     if (updateStaticValues) {
       const stored = new Map(written.map((row) => [row.mangaId, row.sourceId]));

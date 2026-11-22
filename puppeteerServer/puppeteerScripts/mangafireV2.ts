@@ -331,9 +331,34 @@ async function getChapterList(
     throw new Error('Unable to fetch chapter list!');
   }
 
+  const { kept, dropped } = dropNumberingOutliers(chapterList);
+  for (const c of dropped) {
+    jobLog(`Ignoring chapter ${c.number} ("${c.name}", id ${c.id}): numbered far beyond the rest`);
+  }
+
   return {
-    ...dedupeChaptersByNumber(chapterList),
+    ...dedupeChaptersByNumber(kept),
     numberById: new Map(chapterList.map((c) => [c.id.toString(), c.number])),
+  };
+}
+
+/**
+ * Uploaders sometimes give extras a placeholder number far past the real chapters (Dungeon
+ * Meshi's "Volume Guide" is chapter 9000 after 97.5). Kept, it becomes the "latest chapter" and
+ * inflates read counts, so drop any chapter numbered more than OUTLIER_GAP past the next-highest
+ * one. Real series don't skip hundreds of chapters.
+ */
+const OUTLIER_GAP = 500;
+function dropNumberingOutliers(chapters: Chapter[]) {
+  const numbers = [...new Set(chapters.map((c) => c.number))].sort((a, b) => a - b);
+  // A big jump among the top few numbers (extras can come in small groups, e.g. 9000, 9001)
+  let cutoff = Infinity;
+  for (let i = numbers.length - 1; i > 0 && i >= numbers.length - 5; i--) {
+    if (numbers[i] - numbers[i - 1] > OUTLIER_GAP) cutoff = numbers[i];
+  }
+  return {
+    kept: chapters.filter((c) => c.number < cutoff),
+    dropped: chapters.filter((c) => c.number >= cutoff),
   };
 }
 
