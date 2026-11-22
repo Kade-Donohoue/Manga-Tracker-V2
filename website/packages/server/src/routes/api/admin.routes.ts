@@ -21,6 +21,7 @@ import {
   updateDataSchema,
 } from '@/schemas/zodSchemas';
 import { chunkArray, chunkByEstimatedSize, estimateRowSize } from '@/utils';
+import { getRefetchStatus, registerAdminTools, startRefetch } from './adminTools';
 import {
   keepUnlessEmptyList,
   parseList,
@@ -589,45 +590,10 @@ adminRouter.get('/adminManga/:mangaId', async (c) => {
 
 /** Queue a full refetch from a chapter URL; returns a job id for refetchStatus. */
 adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async (c) => {
-  const db = createDb(c.env);
   const { mangaId, url } = c.req.valid('json');
-
-  const manga = await db
-    .select({
-      mangaName: mangaData.mangaName,
-      slugList: mangaData.slugList,
-      specialFetchData: mangaData.specialFetchData,
-    })
-    .from(mangaData)
-    .where(eq(mangaData.mangaId, mangaId))
-    .get();
-  if (!manga) return c.json({ message: 'Manga not found' }, 404);
-
-  let resp: Response;
-  try {
-    resp = await fetch(`${c.env.PUPPETEER_SERVER}/refetchManga`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        pass: c.env.SERVER_PASSWORD,
-        mangaId,
-        url,
-        mangaName: manga.mangaName,
-        oldSlugList: manga.slugList,
-        specialFetchData: manga.specialFetchData,
-      }),
-    });
-  } catch (err) {
-    console.error('refetchManga: puppeteer server unreachable', err);
-    return c.json({ message: 'The scraping server is unreachable' }, 502);
-  }
-
-  const body: any = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
-  }
-
-  return c.json({ jobId: body.jobId, site: body.site, url });
+  const started = await startRefetch(c.env, createDb(c.env), mangaId, url);
+  if (!started.ok) return c.json({ message: started.message }, started.status);
+  return c.json({ jobId: started.jobId, site: started.site, url: started.url });
 });
 
 /**
@@ -635,70 +601,21 @@ adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async 
  * author/description when they fetch the cover, so this refreshes both along with the cover.
  */
 adminRouter.post('/refreshMangaCover/:mangaId', async (c) => {
-  const db = createDb(c.env);
-  const mangaId = c.req.param('mangaId');
-
-  const manga = await db
-    .select({
-      mangaName: mangaData.mangaName,
-      urlBase: mangaData.urlBase,
-      slugList: mangaData.slugList,
-      specialFetchData: mangaData.specialFetchData,
-    })
-    .from(mangaData)
-    .where(eq(mangaData.mangaId, mangaId))
-    .get();
-  if (!manga) return c.json({ message: 'Manga not found' }, 404);
-
-  // Latest chapter: sites sometimes drop old chapters, rarely the newest
-  const latestSlug = manga.slugList
-    .split(',')
-    .map((slug) => slug.trim())
-    .filter(Boolean)
-    .at(-1);
-  if (!latestSlug) return c.json({ message: 'This manga has no chapters to fetch from' }, 400);
-  const url = `${manga.urlBase}${latestSlug}`;
-
-  let resp: Response;
-  try {
-    resp = await fetch(`${c.env.PUPPETEER_SERVER}/refetchManga`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        pass: c.env.SERVER_PASSWORD,
-        mangaId,
-        url,
-        mangaName: manga.mangaName,
-        oldSlugList: manga.slugList,
-        specialFetchData: manga.specialFetchData,
-      }),
-    });
-  } catch (err) {
-    console.error('refreshMangaCover: puppeteer server unreachable', err);
-    return c.json({ message: 'The scraping server is unreachable' }, 502);
-  }
-
-  const body: any = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
-  }
-
-  return c.json({ jobId: body.jobId, site: body.site, url });
+  const started = await startRefetch(c.env, createDb(c.env), c.req.param('mangaId'));
+  if (!started.ok) return c.json({ message: started.message }, started.status);
+  return c.json({ jobId: started.jobId, site: started.site, url: started.url });
 });
 
 adminRouter.get('/refetchStatus/:jobId', async (c) => {
-  const jobId = encodeURIComponent(c.req.param('jobId'));
   try {
-    const resp = await fetch(
-      `${c.env.PUPPETEER_SERVER}/refetchStatus?jobId=${jobId}&pass=${encodeURIComponent(c.env.SERVER_PASSWORD)}`
-    );
-    const body: any = await resp.json().catch(() => ({}));
-    if (!resp.ok) return c.json({ message: body?.message || `Scraping server error ${resp.status}` }, 502);
-    return c.json(body);
+    return c.json(await getRefetchStatus(c.env, c.req.param('jobId')));
   } catch (err) {
-    console.error('refetchStatus: puppeteer server unreachable', err);
-    return c.json({ message: 'The scraping server is unreachable' }, 502);
+    console.error('refetchStatus failed', err);
+    return c.json({ message: (err as Error).message || 'The scraping server is unreachable' }, 502);
   }
 });
+
+// Request approval, data-health checks and manga merging
+registerAdminTools(adminRouter);
 
 export default adminRouter;

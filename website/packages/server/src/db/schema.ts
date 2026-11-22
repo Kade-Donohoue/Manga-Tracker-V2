@@ -264,6 +264,10 @@ export const userRequests = sqliteTable(
       enum: ['pending', 'inProgress', 'completed', 'denied'],
     }).notNull(),
     notes: text('notes'),
+    /** Refetch job started when an admin approved the request (while status is inProgress) */
+    jobId: text('jobId'),
+    /** What approving did, or why it failed; shown to admins */
+    resultMessage: text('resultMessage'),
   },
   (table) => [primaryKey({ columns: [table.userID, table.requestID] })]
 );

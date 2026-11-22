@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { fetchPath } from '../../vars';
+import { adminApi } from './adminApi';
 
 export interface AdminManga {
   mangaId: string;
@@ -48,20 +48,7 @@ type RefetchState =
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 15 * 60 * 1000;
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(`${fetchPath}/api/serverReq/data${path}`, {
-    credentials: 'include',
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  });
-  const body = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(
-      (body as any)?.message || (body as any)?.error || `Request failed (${resp.status})`
-    );
-  }
-  return body as T;
-}
+const api = adminApi;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
