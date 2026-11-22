@@ -90,7 +90,12 @@ export async function getLiveUserStats(
     .select({ count: sql<number>`COUNT(*)` })
     .from(userData)
     .leftJoin(mangaData, eq(userData.mangaId, mangaData.mangaId))
-    .where(and(eq(userData.userID, userID), ne(userData.currentChap, mangaData.latestChapterText)))
+    .where(
+      and(
+        eq(userData.userID, userID),
+        sql`CAST(${userData.currentChap} AS REAL) < ${mangaData.latestChapterText}`
+      )
+    )
     .get();
 
   const newUserStats = await db
@@ -119,7 +124,8 @@ export async function getLiveUserStats(
         CASE
           WHEN ${mangaData.useAltStatCalc}
             THEN COALESCE(${userData.currentIndex}, -1) + 1
-          ELSE COALESCE(${userData.currentChap}, 0)
+          -- Extras numbered past the real chapters count as the last real one
+          ELSE MIN(CAST(COALESCE(${userData.currentChap}, 0) AS REAL), COALESCE(${mangaData.latestChapterText}, 0))
         END
       )
     `,

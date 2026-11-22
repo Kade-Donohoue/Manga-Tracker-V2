@@ -194,7 +194,11 @@ function parseChapterNumber(ch: unknown): number {
 }
 
 function calcCurrent(row: any) {
-  if (!row.useAlt) return row.currentChap;
+  // Extras numbered past the real chapters count as the last real one (latest is the ceiling)
+  if (!row.useAlt) {
+    const current = parseChapterNumber(row.currentChap);
+    return row.latest == null ? current : Math.min(current, safeNumber(Number(row.latest)));
+  }
   const chapters = row.chapterTextList.split(',');
   return parseChapterNumber(chapters[row.currentIndex]);
 }

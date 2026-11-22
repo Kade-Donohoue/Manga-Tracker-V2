@@ -65,6 +65,7 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
     .select({
       oldIndex: userData.currentIndex,
       chapterTextList: mangaData.chapterTextList,
+      statCeiling: mangaData.latestChapterText,
     })
     .from(userData)
     .innerJoin(mangaData, eq(userData.mangaId, mangaData.mangaId))
@@ -78,10 +79,11 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
   const chapterTextList = row.chapterTextList.split(',') as string[];
 
   // An index outside the list (e.g. after the chapter list shrank, or -1 for "not started")
-  // has no chapter number; count from/to 0 rather than storing NaN.
+  // has no chapter number; count from/to 0 rather than storing NaN. Extras numbered far past the
+  // real chapters (e.g. 9000) count as the last real chapter.
   const chapterNumber = (index: number) => {
     const n = parseFloat(chapterTextList[index] ?? '');
-    return Number.isFinite(n) ? n : 0;
+    return Number.isFinite(n) ? Math.min(n, row.statCeiling) : 0;
   };
   const chaptersRead = Math.max(0, chapterNumber(newIndex) - chapterNumber(row.oldIndex));
 

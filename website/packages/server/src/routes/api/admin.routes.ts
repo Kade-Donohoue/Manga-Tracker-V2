@@ -25,6 +25,7 @@ import {
   keepUnlessEmptyList,
   parseList,
   remapReadIndex,
+  statChapterCeiling,
   splitLegacyAuthor,
   titleList,
 } from '@/mangaMetadata';
@@ -132,7 +133,8 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
       urlBase: newMangaData.urlBase,
       slugList: newMangaData.slugList,
       chapterTextList: newMangaData.chapterTextList,
-      latestChapterText: Number(newMangaData.chapterTextList.split(',').at(-1) || '0'),
+      // Stats ceiling, not the raw last chapter (see statChapterCeiling)
+      latestChapterText: statChapterCeiling(newMangaData.chapterTextList),
       // useAltStatCalc: false,
       specialFetchData: newMangaData.specialFetchData,
       updateTime: sql`CURRENT_TIMESTAMP`,
@@ -148,7 +150,7 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
         mangaName: newMangaData.mangaName,
         slugList: newMangaData.slugList,
         chapterTextList: newMangaData.chapterTextList,
-        latestChapterText: parseInt(newMangaData.chapterTextList.split(',').at(-1) || '0'),
+        latestChapterText: statChapterCeiling(newMangaData.chapterTextList),
         specialFetchData: newMangaData.specialFetchData,
         updateTime: sql`CURRENT_TIMESTAMP`,
         // useAltStatCalc: false,
@@ -192,7 +194,7 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
 
   await db.insert(mangaStats).values({
     type: 'chapCount',
-    value: Number(newMangaData.chapterTextList.split(',').at(-1) || '0'),
+    value: statChapterCeiling(newMangaData.chapterTextList),
     mangaId: mangaId[0].mangaId,
   });
   await db
@@ -201,7 +203,10 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
   await db.insert(userStats).values({
     userID: fetchData.userId,
     type: 'chapsRead',
-    value: Number(newMangaData.chapterTextList.split(',')[newMangaData.currentIndex]),
+    value: Math.min(
+      parseFloat(newMangaData.chapterTextList.split(',')[newMangaData.currentIndex] ?? '') || 0,
+      statChapterCeiling(newMangaData.chapterTextList)
+    ),
     mangaId: mangaId[0].mangaId,
   });
 
@@ -379,7 +384,7 @@ adminRouter.post('/updateManga', zValidator('json', updateDataSchema), async (c)
           urlBase: m.urlBase,
           slugList: m.slugList,
           chapterTextList: m.chapterTextList,
-          latestChapterText: parseFloat(m.chapterTextList?.split(',')?.at(-1) || '0'),
+          latestChapterText: statChapterCeiling(m.chapterTextList ?? ''),
           specialFetchData: m.specialFetchData,
           updateTime: new Date().toISOString(),
           sourceId: m.sourceId,

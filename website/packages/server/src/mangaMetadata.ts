@@ -93,3 +93,24 @@ export function remapReadIndex(
   });
   return best;
 }
+
+/**
+ * Uploaders sometimes give extras a placeholder number far past the real chapters (Dungeon
+ * Meshi's "Volume Guide" is chapter 9000 after 97.5). They stay in the chapter list, but stats
+ * that use chapter numbers would count thousands of chapters, so those use this ceiling: the
+ * highest chapter number, ignoring numbers more than STAT_OUTLIER_GAP above the rest. Only the
+ * top few numbers are checked, since extras come alone or in small groups (9000, 9001).
+ */
+const STAT_OUTLIER_GAP = 500;
+export function statChapterCeiling(chapterTextList: string | readonly string[]): number {
+  const texts = typeof chapterTextList === 'string' ? chapterTextList.split(',') : chapterTextList;
+  const numbers = [...new Set(texts.map((t) => parseFloat(t)).filter(Number.isFinite))].sort(
+    (a, b) => a - b
+  );
+  if (numbers.length === 0) return 0;
+  let top = numbers.length - 1;
+  for (let i = numbers.length - 1; i > 0 && i >= numbers.length - 5; i--) {
+    if (numbers[i] - numbers[i - 1] > STAT_OUTLIER_GAP) top = i - 1;
+  }
+  return numbers[top];
+}
