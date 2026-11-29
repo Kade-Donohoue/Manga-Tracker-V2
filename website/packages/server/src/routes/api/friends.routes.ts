@@ -1,12 +1,14 @@
 import { createDb } from '@/db';
 import { friends, mangaData, recommendations, user, userCategories, userData } from '@/db/schema';
 import { createRouter } from '@/lib/create-app';
+import { bumpSync } from '@/lib/sync';
 import { requireAuth } from '@/middlewares/require-auth';
 import {
   friendBasicSchema,
   getFriendDetailsSchema,
   recomendMangaSchema,
   sendFriendRequestSchema,
+  updateFriendStatusSchema,
   updateRecomendedStatusSchema,
 } from '@/schemas/zodSchemas';
 import { cond, friendPairCondition, getLiveUserStats } from '@/utils';
@@ -17,6 +19,16 @@ import { and, eq, inArray, ne, or, sql, sum } from 'drizzle-orm';
 const friendsRouter = createRouter();
 
 friendsRouter.use('*', requireAuth);
+
+/** Whether a and b are friends (an accepted request either way) */
+async function areFriends(db: ReturnType<typeof createDb>, a: string, b: string) {
+  const row = await db
+    .select({ id: friends.id })
+    .from(friends)
+    .where(and(friendPairCondition(a, b, friends), eq(friends.status, 'accepted')))
+    .get();
+  return !!row;
+}
 
 friendsRouter.post('/sendRequest', zValidator('json', sendFriendRequestSchema), async (c) => {
   const db = createDb(c.env);
@@ -44,6 +56,7 @@ friendsRouter.post('/sendRequest', zValidator('json', sendFriendRequestSchema), 
     .insert(friends)
     .values({ senderId: currentUser.id, receiverId: foundUser.userId, status: 'pending' });
 
+  await bumpSync(db, [currentUser.id, foundUser.userId], 'friends', c.var.log);
   return c.json({ Message: `Request Sent to ${userName}` });
 });
 
@@ -236,9 +249,17 @@ friendsRouter.post('/cancel', zValidator('json', friendBasicSchema), async (c) =
   const currentUser: User = c.get('user');
   const { requestId } = c.req.valid('json');
 
-  await db
+  const changed = await db
     .delete(friends)
-    .where(and(eq(friends.senderId, currentUser.id), eq(friends.id, requestId)));
+    .where(and(eq(friends.senderId, currentUser.id), eq(friends.id, requestId)))
+    .returning({ senderId: friends.senderId, receiverId: friends.receiverId });
+
+  await bumpSync(
+    db,
+    changed.flatMap((r) => [r.senderId, r.receiverId]),
+    'friends',
+    c.var.log
+  );
 
   return c.json({ Message: 'Success' });
 });
@@ -248,24 +269,32 @@ friendsRouter.post('/remove', zValidator('json', friendBasicSchema), async (c) =
   const currentUser: User = c.get('user');
   const { requestId } = c.req.valid('json');
 
-  await db
+  const changed = await db
     .delete(friends)
     .where(
       and(
         or(eq(friends.senderId, currentUser.id), eq(friends.receiverId, currentUser.id)),
         eq(friends.id, requestId)
       )
-    );
+    )
+    .returning({ senderId: friends.senderId, receiverId: friends.receiverId });
+
+  await bumpSync(
+    db,
+    changed.flatMap((r) => [r.senderId, r.receiverId]),
+    'friends',
+    c.var.log
+  );
 
   return c.json({ Message: 'Success' });
 });
 
-friendsRouter.post('/updateStatus', zValidator('json', updateRecomendedStatusSchema), async (c) => {
+friendsRouter.post('/updateStatus', zValidator('json', updateFriendStatusSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const { requestId, newStatus } = c.req.valid('json');
 
-  await db
+  const changed = await db
     .update(friends)
     .set({ status: newStatus, respondedAt: sql`CURRENT_TIMESTAMP` })
     .where(
@@ -273,7 +302,15 @@ friendsRouter.post('/updateStatus', zValidator('json', updateRecomendedStatusSch
         or(eq(friends.senderId, currentUser.id), eq(friends.receiverId, currentUser.id)),
         eq(friends.id, requestId)
       )
-    );
+    )
+    .returning({ senderId: friends.senderId, receiverId: friends.receiverId });
+
+  await bumpSync(
+    db,
+    changed.flatMap((r) => [r.senderId, r.receiverId]),
+    'friends',
+    c.var.log
+  );
 
   return c.json({ Message: 'Success' });
 });
@@ -282,10 +319,14 @@ friendsRouter.post('/recomendManga', zValidator('json', recomendMangaSchema), as
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const { friendId, mangaId } = c.req.valid('json');
+  if (!(await areFriends(db, currentUser.id, friendId)))
+    return c.json({ message: 'You can only recommend manga to friends' }, 403);
 
   await db
     .insert(recommendations)
     .values({ receiverId: friendId, recommenderId: currentUser.id, mangaId: mangaId });
+
+  await bumpSync(db, [currentUser.id, friendId], 'friends', c.var.log);
 
   return c.json({ Message: 'Success' });
 });
@@ -298,7 +339,7 @@ friendsRouter.post(
     const currentUser: User = c.get('user');
     const { requestId, newStatus } = c.req.valid('json');
 
-    await db
+    const changed = await db
       .update(recommendations)
       .set({ status: newStatus })
       .where(
@@ -307,11 +348,22 @@ friendsRouter.post(
             eq(recommendations.receiverId, currentUser.id),
             eq(recommendations.recommenderId, currentUser.id)
           ),
-          eq(friends.id, requestId)
+          eq(recommendations.id, requestId)
         )
-      );
+      )
+      .returning({
+        receiverId: recommendations.receiverId,
+        recommenderId: recommendations.recommenderId,
+      });
 
-    return c.json({ Message: 'Success' });
+    await bumpSync(
+      db,
+      changed.flatMap((r) => [r.receiverId, r.recommenderId]),
+      'friends',
+      c.var.log
+    );
+
+    return c.json({ message: 'Success' });
   }
 );
 
@@ -319,6 +371,9 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const { friendId } = c.req.valid('json');
+  // Reading stats and recommendations are for friends only
+  if (!(await areFriends(db, currentUser.id, friendId)))
+    return c.json({ message: 'Not friends with this user' }, 403);
 
   const received = await db
     .select({
@@ -369,11 +424,18 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
   const date = new Date().toISOString();
   const stats = await getLiveUserStats(db, friendId, date);
 
+  // slugList / chapterTextList are stored comma-separated; the client expects arrays
+  const splitLists = <T extends { slugList: string; chapterTextList: string }>(row: T) => ({
+    ...row,
+    slugList: row.slugList.split(',').map((s) => s.trim()),
+    chapterTextList: row.chapterTextList.split(',').map((s) => s.trim()),
+  });
+
   return c.json(
     {
       message: 'Success!',
       data: {
-        recomendations: { received, sent },
+        recomendations: { received: received.map(splitLists), sent: sent.map(splitLists) },
         stats: stats.userStats,
       },
     },

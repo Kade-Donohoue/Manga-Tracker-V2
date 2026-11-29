@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../../notify';
 import 'react-toastify/dist/ReactToastify.css';
-import Select, { StylesConfig } from 'react-select';
 import { Box, Button, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { dropdownOption } from '../../../types';
-import { customStyles } from '../../../styled/index';
+import { OptionSelect } from '../../../components/inputs/OptionSelect';
 import { useUserCategories } from '../../../hooks/useUserCategories';
 import { fetchPath } from '../../../vars';
 import { isMangaUrl } from '../../../supportedSites';
@@ -48,12 +48,7 @@ export default function AddBookmarksTab() {
     const currentUrls: string[] = [];
     pullUrlsFromFolder(selectedFolder.value, currentUrls);
     if (currentUrls.length === 0) {
-      toast.update(notif, {
-        render: 'No Manga In Folder!',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'No Manga In Folder!');
       setIsLoading(false);
       return;
     }
@@ -87,12 +82,7 @@ export default function AddBookmarksTab() {
       });
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     } finally {
       setIsLoading(false);
     }
@@ -145,20 +135,18 @@ export default function AddBookmarksTab() {
       <input type="file" onChange={parseJson} style={{ marginBottom: '16px' }} />
       {folders.length > 0 && (
         <>
-          <Typography>Select a Folder:</Typography>
-          <Select
+          <OptionSelect
+            label="Bookmark folder"
             value={selectedFolder}
             onChange={setSelectedFolder}
             options={folders}
-            styles={customStyles as StylesConfig<dropdownOptionBookmark, false>}
           />
           <Box sx={{ mt: 2 }}>
-            <Typography>Choose a Category:</Typography>
-            <Select
+            <OptionSelect
+              label="Category"
               value={selectedCat}
-              onChange={(cat) => setSelectedCat(cat as dropdownOption)}
+              onChange={setSelectedCat}
               options={catOptions}
-              styles={customStyles}
             />
           </Box>
           <Button

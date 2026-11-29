@@ -8,11 +8,11 @@ const router = createRouter();
 router.use('*', requireAuth);
 
 router.get('/', async (c) => {
-  const db = createDb(c.env);
+  // const db = createDb(c.env);
 
-  const user = c.get('user');
-  const rows = await db.select().from(user).execute();
-  return c.json({ message: 'App API', rows, user }, 200);
+  // const user = c.get('user');
+  // const rows = await db.select().from(user).execute();
+  return c.json({ message: 'App API' }, 200);
 });
 
 export default router;

@@ -1,134 +1,156 @@
+import React from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
-import Grid from '@mui/material/Grid';
 import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
-import ArrowDropUpIcon from '@mui/icons-material/ArrowDropUp';
-import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import MenuBookIcon from '@mui/icons-material/MenuBookOutlined';
+import MarkunreadIcon from '@mui/icons-material/MarkunreadOutlined';
+import LibraryBooksIcon from '@mui/icons-material/LibraryBooksOutlined';
+import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
+import SpeedIcon from '@mui/icons-material/Speed';
+
+const fmt = (n: number, decimals = 0) =>
+  n.toLocaleString(undefined, { maximumFractionDigits: decimals });
+
+/** Responsive grid for StatCards: 2 columns on phones, as many as fit above that. */
+export function StatGrid({ children }: { children: React.ReactNode }) {
+  return (
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: {
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'repeat(auto-fill, minmax(190px, 1fr))',
+        },
+        gap: { xs: 1.5, sm: 2 },
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
 
 export const StatCard = ({
   label,
   value,
   compareValue,
+  icon,
+  compareLabel = 'vs prior',
+  decimals = 0,
 }: {
   label: string;
   value: number | null;
   compareValue?: number | null;
+  icon?: React.ReactNode;
+  compareLabel?: string;
+  /** Max decimal places; counts are whole numbers, averages may use 1–2. */
+  decimals?: number;
 }) => {
   const hasValue = typeof value === 'number';
-  const hasCompare = typeof compareValue === 'number' && hasValue && compareValue != value;
-
-  const diff = hasCompare && compareValue !== null ? value! - compareValue! : 0;
+  const hasCompare = hasValue && typeof compareValue === 'number' && compareValue !== value;
+  const diff = hasCompare ? value! - compareValue! : 0;
   const isUp = diff > 0;
-  const isDown = diff < 0;
 
   return (
-    <Grid sx={{ xs: 'auto', sm: 'auto', md: 'auto', lg: 'auto' }}>
-      <Card
-        elevation={2}
-        sx={{
-          minHeight: 120,
-          minWidth: 200,
-          maxWidth: 240,
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textAlign: 'center',
-          px: 2,
-          py: 2,
-          mx: 'auto',
-        }}
-      >
-        <Box sx={{ textAlign: 'center', width: '100%' }}>
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              position: 'relative',
-              mb: 0.5,
-            }}
-          >
-            <Box
-              sx={{
-                display: 'inline-block',
-                position: 'relative',
-              }}
-            >
-              <Typography variant="h4" component="div" gutterBottom>
-                {hasValue ? (
-                  value!.toLocaleString()
-                ) : (
-                  <Skeleton variant="text" height="2.615rem" width="4rem" />
-                )}
-              </Typography>
-
-              {hasCompare && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: '35%',
-                    left: '100%',
-                    transform: 'translateY(-50%)',
-                    ml: 1,
-                    textAlign: 'center',
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    color={isUp ? 'success.main' : 'error.main'}
-                    sx={{ lineHeight: 1 }}
-                  >
-                    {isUp ? `+${diff.toLocaleString()}` : diff.toLocaleString()}
-                  </Typography>
-
-                  {isUp && (
-                    <ArrowDropUpIcon
-                      color="success"
-                      fontSize="small"
-                      sx={{
-                        position: 'absolute',
-                        bottom: '100%',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        mb: -1.5,
-                      }}
-                    />
-                  )}
-                  {isDown && (
-                    <ArrowDropDownIcon
-                      color="error"
-                      fontSize="small"
-                      sx={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        mt: -1.5,
-                      }}
-                    />
-                  )}
-                </Box>
-              )}
-            </Box>
+    <Card
+      sx={{
+        p: { xs: 1.5, sm: 2 },
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.5,
+        minWidth: 0,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: 'text.secondary' }}>
+        {icon && (
+          <Box component="span" sx={{ display: 'flex', '& svg': { fontSize: 18 } }}>
+            {icon}
           </Box>
+        )}
+        <Typography variant="caption" sx={{ fontWeight: 500, lineHeight: 1.3 }}>
+          {label}
+        </Typography>
+      </Box>
 
-          <Typography
-            variant="subtitle2"
-            color="text.secondary"
-            noWrap
-            sx={{
-              maxWidth: 240,
-              mx: 'auto',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {label}
+      <Typography
+        component="div"
+        sx={{ fontSize: { xs: '1.5rem', sm: '1.9rem' }, fontWeight: 700, lineHeight: 1.15 }}
+      >
+        {hasValue ? fmt(value!, decimals) : <Skeleton variant="text" width="60%" />}
+      </Typography>
+
+      {hasCompare && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+            color: isUp ? 'success.main' : 'error.main',
+          }}
+        >
+          {isUp ? (
+            <TrendingUpIcon sx={{ fontSize: 16 }} />
+          ) : (
+            <TrendingDownIcon sx={{ fontSize: 16 }} />
+          )}
+          <Typography variant="caption" sx={{ fontWeight: 600 }}>
+            {isUp ? '+' : ''}
+            {fmt(diff, decimals)}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {compareLabel}
           </Typography>
         </Box>
-      </Card>
-    </Grid>
+      )}
+    </Card>
   );
 };
+
+/** Per-user reading stats, as returned by the server's `getLiveUserStats`. */
+export interface UserStats {
+  readChapters: number | null;
+  trackedChapters?: number | null;
+  chaptersUnread?: number | null;
+  unreadManga?: number | null;
+  readManga?: number | null;
+  readThisMonth: number | null;
+  averagePerDay: number | null;
+  priorAveragePerDay?: number | null;
+}
+
+/** The standard set of user stat cards, shared by the Stats page and the friend dialog. */
+export function UserStatCards({ stats }: { stats: Partial<UserStats> | null | undefined }) {
+  const v = (n: number | null | undefined) => (typeof n === 'number' ? n : null);
+  return (
+    <StatGrid>
+      <StatCard icon={<MenuBookIcon />} label="Chapters read" value={v(stats?.readChapters)} />
+      <StatCard
+        icon={<MarkunreadIcon />}
+        label="Chapters unread"
+        value={v(stats?.chaptersUnread)}
+      />
+      <StatCard icon={<LibraryBooksIcon />} label="Tracked manga" value={v(stats?.readManga)} />
+      <StatCard
+        icon={<NewReleasesIcon />}
+        label="Manga with unread"
+        value={v(stats?.unreadManga)}
+      />
+      <StatCard
+        icon={<CalendarMonthIcon />}
+        label="Read this month"
+        value={v(stats?.readThisMonth)}
+      />
+      <StatCard
+        icon={<SpeedIcon />}
+        label="Avg. chapters / day"
+        value={v(stats?.averagePerDay)}
+        compareValue={v(stats?.priorAveragePerDay)}
+        compareLabel="vs last period"
+        decimals={1}
+      />
+    </StatGrid>
+  );
+}

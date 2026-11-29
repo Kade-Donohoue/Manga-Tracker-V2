@@ -6,8 +6,52 @@ import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
 import { isTrackingMangaSchema, updateUserCategoriesSchema } from '@/schemas/zodSchemas';
 import { getLiveUserStats } from '@/utils';
+import { altTitles, parseList } from '@/mangaMetadata';
+import { kumoFetch } from '@/lib/kumo';
 
 const pullRouter = createRouter();
+
+/**
+ * When the next automatic refresh (Kumo's auto update) starts, or how far the running one is.
+ * Only timing, nothing about options or results. Kumo's answer is cached for a minute (Workers
+ * Cache API), so however many people have the page open, Kumo sees about one request a minute.
+ */
+pullRouter.get('/nextRefresh', async (c) => {
+  const cacheKey = new Request(new URL('/__cache/nextRefresh', c.req.url).toString());
+  // caches.default is a no-op on workers.dev hosts; it just means no caching there
+  const cache = (globalThis as any).caches?.default as Cache | undefined;
+  const cached = await cache?.match(cacheKey).catch(() => undefined);
+  if (cached) return new Response(cached.body, cached);
+
+  let status: any;
+  try {
+    const resp = await kumoFetch(c.env, '/autoUpdate/status');
+    if (!resp.ok) throw new Error(`Kumo responded ${resp.status}`);
+    status = await resp.json();
+  } catch (err) {
+    c.var.log.warn('Could not read the refresh schedule', { error: (err as Error).message });
+    return c.json({ available: false }, 200);
+  }
+
+  const body = {
+    available: true,
+    next: status.schedule?.next ?? null,
+    intervalMs: status.schedule?.intervalMs ?? null,
+    repeat: !!status.schedule?.repeat,
+    running: status.running
+      ? { done: status.running.done, total: status.running.total, saving: !!status.running.saving }
+      : null,
+    starting: !!status.starting,
+  };
+  const response = c.json(body, 200, { 'Cache-Control': 'private, max-age=60' });
+  if (cache) {
+    const toCache = new Response(JSON.stringify(body), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' },
+    });
+    c.executionCtx.waitUntil(cache.put(cacheKey, toCache).catch(() => {}));
+  }
+  return response;
+});
 
 pullRouter.post('/getUserManga', async (c) => {
   const db = createDb(c.env);
@@ -45,6 +89,10 @@ pullRouter.post('/getUserManga', async (c) => {
       userCoverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
+      source: mangaData.source,
+      authors: mangaData.authors,
+      titles: mangaData.titles,
+      description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
     .from(userData)
@@ -88,8 +136,12 @@ pullRouter.post('/getUserManga', async (c) => {
     mangaIdFriendList[mangaId].push({ userID, avatarUrl: avatarUrl, userName });
   });
 
-  const compiledMangaList = manga.map((manga) => ({
+  const compiledMangaList = manga.map(({ titles, ...manga }) => ({
     ...manga,
+    authors: parseList(manga.authors),
+    altTitles: altTitles(manga.mangaName, titles),
+    // Column default means "not scraped yet"; send null so clients can hide it.
+    description: manga.description?.trim() ? manga.description : null,
     slugList: manga.slugList.split(','),
     chapterTextList: manga.chapterTextList.split(','),
     friends: mangaIdFriendList[manga.mangaId] || [],
@@ -118,6 +170,10 @@ pullRouter.post('/getManga/:mangaId', async (c) => {
       coverIndex: userData.userCoverIndex,
       updateTime: mangaData.updateTime,
       urlBase: mangaData.urlBase,
+      source: mangaData.source,
+      authors: mangaData.authors,
+      titles: mangaData.titles,
+      description: mangaData.description,
       imageIndexes: max(coverImages.coverIndex),
     })
     .from(userData)
@@ -126,7 +182,15 @@ pullRouter.post('/getManga/:mangaId', async (c) => {
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)))
     .get();
 
-  return c.json({ mangaDetails: manga });
+  if (!manga) return c.json({ mangaDetails: manga });
+  const { titles, authors, ...rest } = manga;
+  return c.json({
+    mangaDetails: {
+      ...rest,
+      authors: parseList(authors),
+      altTitles: altTitles(manga.mangaName, titles),
+    },
+  });
 });
 
 pullRouter.post('/pullUserCategories', async (c) => {
@@ -147,8 +211,6 @@ pullRouter.post('userStats', async (c) => {
   const date = new Date().toISOString();
 
   const stats = await getLiveUserStats(db, currentUser.id, date);
-
-  console.log(stats);
 
   return c.json(stats, 200);
 });
@@ -192,6 +254,14 @@ pullRouter.post('/sharedFriends/:mangaId', async (c) => {
                 `,
               })
               .from(friends)
+              // Only this user's accepted friendships (not every row: pending/declined requests
+              // and other people's pairs would show their reading too)
+              .where(
+                and(
+                  or(eq(friends.senderId, currentUser.id), eq(friends.receiverId, currentUser.id)),
+                  eq(friends.status, 'accepted')
+                )
+              )
           )
         )
       )
@@ -203,7 +273,7 @@ pullRouter.post('/sharedFriends/:mangaId', async (c) => {
 
     return c.json({ friendData });
   } catch (err) {
-    console.error('Error:', err);
+    c.var.log.error('Loading shared friends failed', err);
     return c.json({ message: 'An unknown error occurred' }, 500);
   }
 });

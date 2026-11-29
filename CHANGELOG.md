@@ -1,5 +1,42 @@
 # **Change Logs**
 
+What changed for users in each version is in the app's changelog
+([website/packages/client/src/changelog.json](website/packages/client/src/changelog.json)). This
+file covers what changes for self-hosting.
+
+## Change Log 4.7.0
+**Upgrade steps**
+1. Apply database migrations: `pnpm db:migrate:prod` (adds `0014_apikey_optional_fields`).
+2. Update Kumo first, then deploy the website.
+3. In Kumo, rename `config.json` to `config.jsonc` (and `config.json.dev`/`.prod` to
+   `config.dev.jsonc`/`config.prod.jsonc`). The old name still works, with a warning.
+4. Optional: rename the website's `PUPPETEER_SERVER` / `SERVER_PASSWORD` env vars to
+   `KUMO_URL` / `KUMO_PASSWORD` (the old names still work).
+5. Once the new Kumo runs, start an update from the admin panel limited to MangaFire with
+   "Allow source ID changes", so existing MangaFire manga get the ID the extension uses.
+
+**Changes**
+ - The scraping server (`puppeteerServer/`) is now **Kumo** (`kumo/`), with its code in `src/`.
+   Root scripts: `pnpm kumo` / `pnpm kumo:prod`.
+ - Kumo's config is JSONC (comments allowed), see `kumo/CONFIG.md`. New settings:
+   `server.host`, `server.cloudflareAccess`, `queue.keepUpdateRuns`, `queue.keepUserBatches`,
+   `sites.<site>.jobTimeoutMs`, `autoUpdate.schedule`, `autoUpdate.timezone`.
+ - Website to Kumo auth uses an `Authorization: Bearer` header (no longer the URL), and Kumo can
+   run behind a Cloudflare Tunnel with Access (`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`).
+ - Auto updates run on a BullMQ job scheduler stored in Redis, on the clock (cron pattern), and
+   can be started from the admin panel with options. One run at a time.
+ - Job fixes: old runs and their scraped covers are cleaned out of Redis (it had grown to ~800 MB
+   on dev), hung scrapes time out, retries back off, and shutdown waits for running jobs.
+ - The queue viewer moved from `utils/queueViewer` to its own optional service, `board/`
+   (`pnpm board`), bound to localhost and finding queues on its own.
+ - better-auth and its plugins updated to 1.7.25 and pinned together.
+ - MangaFire: Kumo handles its new chapter links and stores its URL code as the source ID; the
+   extension finds the end of chapters again after the site's redesign.
+ - Fixed: friend-only data (stats, recommendations, shared manga) was readable by non-friends.
+
+## Change Log 4.1.0 to 4.6.0
+ - See the app's changelog.
+
 ## Change Log 4.0.0
  - Server rewrote and uses Hono
  - auth changed to Better-Auth

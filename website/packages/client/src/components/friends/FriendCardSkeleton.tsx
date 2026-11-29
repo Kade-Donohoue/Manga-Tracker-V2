@@ -1,43 +1,27 @@
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import Card from '@mui/material/Card';
-import CardActionArea from '@mui/material/CardActionArea';
-import CardHeader from '@mui/material/CardHeader';
-import CardActions from '@mui/material/CardActions';
-import Avatar from '@mui/material/Avatar';
-import IconButton from '@mui/material/IconButton';
-import Skeleton from '@mui/material/Skeleton';
 import Box from '@mui/material/Box';
+import Card from '@mui/material/Card';
+import Skeleton from '@mui/material/Skeleton';
 
 export default function FriendCardSkeleton() {
   return (
-    <Card sx={{ width: 320, height: 150 }}>
-      <CardActionArea disabled component="div">
-        <CardHeader
-          avatar={
-            <Skeleton variant="circular">
-              <Avatar />
-            </Skeleton>
-          }
-          action={
-            <IconButton>
-              <MoreVertIcon />
-            </IconButton>
-          }
-          title={<Skeleton variant="text" width="80%" height={24} />}
-          subheader={<Skeleton variant="text" width="60%" height={20} />}
-        />
-      </CardActionArea>
-      <CardActions sx={{ display: 'flex', justifyContent: 'center', mt: -1 }}>
-        <Box sx={{ textAlign: 'center', px: 2 }}>
-          <Skeleton variant="text" width={80} height={20} />
-          <Skeleton variant="text" width={40} height={20} />
+    <Card>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 2, pb: 1.5 }}>
+        <Skeleton variant="circular" width={44} height={44} />
+        <Box sx={{ flex: 1 }}>
+          <Skeleton variant="text" width="60%" />
+          <Skeleton variant="text" width="45%" />
         </Box>
-        <Box sx={{ borderLeft: '1px solid #ccc', height: '60px', mx: 2 }} />
-        <Box sx={{ textAlign: 'center', px: 2 }}>
-          <Skeleton variant="text" width={80} height={20} />
-          <Skeleton variant="text" width={40} height={20} />
+      </Box>
+      <Box sx={{ display: 'flex', gap: 2, px: 2, pb: 2 }}>
+        <Box sx={{ flex: 1 }}>
+          <Skeleton variant="text" width={40} height={28} />
+          <Skeleton variant="text" width={80} />
         </Box>
-      </CardActions>
+        <Box sx={{ flex: 1 }}>
+          <Skeleton variant="text" width={40} height={28} />
+          <Skeleton variant="text" width={80} />
+        </Box>
+      </Box>
     </Card>
   );
 }

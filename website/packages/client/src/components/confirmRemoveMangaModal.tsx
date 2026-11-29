@@ -1,4 +1,5 @@
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { fetchPath } from '../vars';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -29,12 +30,7 @@ export default function ConfirmRemovalModal({
 
     try {
       if (!mangaId) {
-        toast.update(notif, {
-          render: 'No Manga Selected!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', 'No Manga Selected!');
         return;
       }
 
@@ -45,31 +41,16 @@ export default function ConfirmRemovalModal({
 
       if (reply.ok) {
         afterRemove?.();
-        toast.update(notif, {
-          render: 'Manga Successfully Removed!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Manga Successfully Removed!');
 
         queryClient.invalidateQueries({ queryKey: ['userManga'] });
       } else {
         const data: { message?: string } = await reply.json();
-        toast.update(notif, {
-          render: data?.message || 'Failed to remove manga.',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', data?.message || 'Failed to remove manga.');
       }
     } catch (error) {
       console.error('Remove manga error:', error);
-      toast.update(notif, {
-        render: 'An Unknown Error has Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error has Occurred');
     }
   }
 
@@ -80,16 +61,16 @@ export default function ConfirmRemovalModal({
       aria-labelledby="remove-dialog-title"
       aria-describedby="remove-dialog-description"
     >
-      <DialogTitle id="remove-dialog-title" sx={{ bgcolor: '#1f1f1f', color: '#ffffff' }}>
-        Remove Manga?
+      <DialogTitle id="remove-dialog-title">
+        {mangaIds.length > 1 ? `Remove ${mangaIds.length} manga?` : 'Remove manga?'}
       </DialogTitle>
-      <DialogContent sx={{ bgcolor: '#1f1f1f' }}>
-        <DialogContentText id="remove-dialog-description" sx={{ color: 'lightgrey' }}>
-          Are you sure you no longer want to track this manga? Your data related to this manga will
-          be PERMANENTLY removed!
+      <DialogContent>
+        <DialogContentText id="remove-dialog-description">
+          You'll stop tracking {mangaIds.length > 1 ? 'these manga' : 'this manga'}, and your
+          progress for {mangaIds.length > 1 ? 'them' : 'it'} will be permanently deleted.
         </DialogContentText>
       </DialogContent>
-      <DialogActions sx={{ bgcolor: '#1f1f1f' }}>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} autoFocus>
           Cancel
         </Button>
@@ -100,11 +81,10 @@ export default function ConfirmRemovalModal({
             }
             onClose();
           }}
-          sx={{ color: '#ffffff' }}
           variant="contained"
           color="error"
         >
-          Remove!
+          Remove
         </Button>
       </DialogActions>
     </Dialog>

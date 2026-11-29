@@ -50,8 +50,9 @@ export const mangafireAdapter: SiteAdapter = {
       };
     }
 
-    // The Previous/Next chapter buttons at the end of the reader
-    return trackEndMarker(await waitForElement('.reader__end-btn'), onComplete, {
+    // The "End of Ch. N" block with the Previous/Next buttons at the end of the reader
+    // (.reader-end since MangaFire's late-2026 redesign; .reader__end-btn before it)
+    return trackEndMarker(await waitForElement('.reader-end, .reader__end-btn'), onComplete, {
       site: 'mangafire',
     });
   },

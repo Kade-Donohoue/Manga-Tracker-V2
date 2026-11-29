@@ -1,29 +1,28 @@
 # Utils
 
-# convertOld
-Intended to convert old manga bot sqlite database to new system
+Tools for running the tracker, plus one-off scripts kept from past migrations.
 
-## how to use
-1. place manga.db in same folder as file
-2. run `npm install`
-3. copy `config.json.example` and rename to `config.json`
-4. fill in `config.json`
-5. run corresponding command to run desired script found below
+The queue viewer that used to live here is now its own optional service: [`board/`](../board/README.md).
 
+## Better Auth migration (3.x to 4.x)
+Moving from Clerk (3.x) to Better Auth (4.x) takes some manual work. The tools and instructions
+are in [`v4migration`](v4migration/README.md). Manga data moves all at once; user data moves one
+user at a time.
 
-## Script Commands
+## Legacy scripts
+One-off scripts from earlier versions, kept for reference. They target old database layouts and
+config formats and are **not** expected to work on a current install.
 
-- `npm run covertOldDB`: runs script that converts old .db over to cloudflare d1 db
-- `npm run updateAsuraLinks`: runs script that converts all asura links in d1 db to newer version (as of 7/24)
+| Path | What it was for |
+| --- | --- |
+| `src/convertScripts/convertSqlLite.js` | Converting the original bot's SQLite `manga.db` to D1 |
+| `src/convertScripts/updateAsuraLinks.ts` | Rewriting Asura links to their 7/24 format |
+| `src/convertScripts/convertMangaNatoToComick.ts`, `covertComickMangaFire.ts`, `mangafire.ts` | Moving manga between sources |
+| `src/dbChanges/` | Splitting slugs into their own column, and the matching SQL |
+| `src/fixFakeReaper/` | December 2024 Reaper Scans cleanup |
+| `src/puppeteerScripts/` | Old scrapers used by the scripts above |
+| `puppetFinder/getJobByMangaId.ts` | Finding a manga's MangaFire job (superseded by the board's manga search) |
+| `calculateAverageJobTimeByType.ts` | Empty (never written); safe to delete |
 
-an output in the console showing successes and fails with a done message after completion 
-
-#Queue Viewer
-1. run `npm i`
-2. run `node .`
-3. connect to localhost:5911/admin/queues
-
-
-# Clerk(3.x.x) To Better-Auth(4.x.x)
-This is a major update and takes some manual work to migrate. Some tools (found in `./v4migration`) have been made to make migration as easy as possible. 
-All Manga data gets moved at once but a flaw in the old system allowed duplicate manga entries and these need resolved. some sql commands are generated that might be able to fix but I advise double checking it. Second for moving user Data its done one user at a time. **For Detailed instructions See readme in `./v4migration` **
+The scripts read `config.json` (copy `config.json.example`). The `covertOldDB` and
+`updateAsuraLinks` entries in `package.json` point at paths the scripts have since moved from.

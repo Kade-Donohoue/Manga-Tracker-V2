@@ -1,4 +1,8 @@
-# Instructions
+# Clerk (3.x) to Better Auth (4.x) migration
+A local Worker that copies data from a 3.x database to a 4.x one. Only needed when upgrading an
+install from before 4.0.
+
+## Instructions
 1. Enter both the old and new D1 database credentials.
 2. Start the development server by running:
   ```
@@ -14,7 +18,8 @@ Check wranglers console for any conflicts or errors.
   ```
   replacing the placeholders with the appropriate IDs.
 
-## merge Data
+## Merging duplicate manga
+The old system allowed duplicate manga entries. To merge one into another:
 ```SQL
 BEGIN TRANSACTION;
 

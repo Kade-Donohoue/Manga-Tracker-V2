@@ -1,17 +1,13 @@
 import { timeAgo } from '../../utils';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { fetchPath } from '../../vars';
 import { useQueryClient } from '@tanstack/react-query';
 
-import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import CardActions from '@mui/material/CardActions';
-import CardHeader from '@mui/material/CardHeader';
-import IconButton from '@mui/material/IconButton';
+import FriendCardShell from './FriendCardShell';
 import CloseIcon from '@mui/icons-material/Close';
 import CheckIcon from '@mui/icons-material/Check';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
 
 export default function FriendIncommingCard(userData: {
   userId: string;
@@ -37,70 +33,40 @@ export default function FriendIncommingCard(userData: {
     });
 
     if (!results.ok) {
-      return toast.update(notif, {
-        render: ((await results.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await results.json()) as any).message);
     }
 
-    toast.update(notif, {
-      render: `Request ${newStatus}!`,
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', `Request ${newStatus}!`);
 
     queryClient.invalidateQueries({ queryKey: ['friends'] });
   }
 
   return (
-    <Card sx={{ width: 320, height: 150 }}>
-      <CardHeader
-        avatar={
-          <Avatar sx={{ bgcolor: 'blue' }} aria-label="User Icon" src={userData.imgUrl}>
-            {userData.userName.charAt(0) || '?'}
-          </Avatar>
-        }
-        action={
-          <IconButton
-            aria-label="settings"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
+    <FriendCardShell
+      name={userData.userName}
+      imageUrl={userData.imgUrl}
+      subtitle={`Sent ${timeAgo(userData.sentAt)}`}
+      actions={
+        <>
+          <Button
+            variant="contained"
+            startIcon={<CheckIcon />}
+            sx={{ flex: 1 }}
+            onClick={() => updateRequest(userData.requestId, 'accepted')}
           >
-            <MoreVertIcon />
-          </IconButton>
-        }
-        title={userData.userName || 'Unknown'}
-        subheader={timeAgo(userData.sentAt)}
-      />
-
-      <CardActions sx={{ display: 'flex', justifyContent: 'center' }}>
-        <Button
-          variant="outlined"
-          sx={{ width: '40%', mx: 0.2 }}
-          onClick={() => updateRequest(userData.requestId, 'accepted')}
-        >
-          <CheckIcon />
-        </Button>
-        <Button
-          variant="outlined"
-          sx={{ width: '40%' }}
-          onClick={() => updateRequest(userData.requestId, 'declined')}
-        >
-          <CloseIcon />
-        </Button>
-      </CardActions>
-    </Card>
+            Accept
+          </Button>
+          <Button
+            variant="outlined"
+            color="inherit"
+            startIcon={<CloseIcon />}
+            sx={{ flex: 1 }}
+            onClick={() => updateRequest(userData.requestId, 'declined')}
+          >
+            Decline
+          </Button>
+        </>
+      }
+    />
   );
 }

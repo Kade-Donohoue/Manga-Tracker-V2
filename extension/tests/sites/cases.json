@@ -1,5 +1,5 @@
 {
-  "//": "Chapter URLs to check. They go stale as sites change; replace any that 404. server.module is the puppeteerServer/dist/puppeteerScripts file used with --server. tracker \"page-counter\" = the tracker watches a page counter (not an end-of-chapter element), so its position is not checked.",
+  "//": "Chapter URLs to check. They go stale as sites change; replace any that 404. server.module is the kumo/dist/sites file used with --server. tracker \"page-counter\" = the tracker watches a page counter (not an end-of-chapter element), so its position is not checked.",
   "cases": [
     {
       "name": "mangadex",
@@ -24,7 +24,7 @@
       "site": "mangafire",
       "url": "https://mangafire.to/title/kxozr-god-level-assassin-im-the-shadow/chapter/9564468",
       "server": {
-        "module": "mangafireV2.js",
+        "module": "mangafire.js",
         "specialFetchDataArg": true
       }
     },
@@ -33,7 +33,7 @@
       "site": "asura",
       "url": "https://asurascans.com/comics/logging-out-is-too-hard-f212c582/chapter/19",
       "server": {
-        "module": "asuraV4.js"
+        "module": "asura.js"
       }
     },
     {
@@ -41,7 +41,7 @@
       "site": "comix",
       "url": "https://comix.to/title/xzwr-revolutionary-princess-eve/11736964-chapter-132",
       "server": {
-        "module": "comixV3.js"
+        "module": "comix.js"
       }
     },
     {
@@ -49,7 +49,7 @@
       "site": "comix",
       "url": "https://comix.to/title/55kym-why-the-villainess-wields-the-sword/11735287-chapter-85",
       "server": {
-        "module": "comixV3.js"
+        "module": "comix.js"
       }
     },
     {
@@ -57,7 +57,7 @@
       "site": "comix",
       "url": "https://comix.to/title/50l0g-this-emperor-is-running-a-marriage-scam/11720634-chapter-48",
       "server": {
-        "module": "comixV3.js"
+        "module": "comix.js"
       }
     },
     {
@@ -65,7 +65,7 @@
       "site": "manganato",
       "url": "https://www.manganato.gg/manga/the-dark-mage-s-return-to-enlistment/chapter-113",
       "server": {
-        "module": "mangaNato.js"
+        "module": "manganato.js"
       }
     },
     {

@@ -1,12 +1,21 @@
-import * as React from 'react';
+import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 
+/** Full-page spinner shown while the session is being checked. */
 export function LoadingScreen() {
   return (
-  <div style={{ display: "flex", justifyContent: "center", alignItems: "center", width: "100%", height: "100vh", backgroundColor: "#151718", color: "#ffffff", flexDirection: "column" }}>
-    <CircularProgress size={200} sx={{display:"flex", justifyContent: "center", width:"100%", height: "100vh", alignItems: "center", padding:"30px"}}/>
-    <br/>
-    <h1 style={{display:"flex", justifyContent: "center", margin:"30px 0", padding:"30px"}}> Loading</h1>
-  </div>
-)
+    <Box
+      role="status"
+      aria-label="Loading"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '100dvh',
+        bgcolor: 'background.default',
+      }}
+    >
+      <CircularProgress />
+    </Box>
+  );
 }
