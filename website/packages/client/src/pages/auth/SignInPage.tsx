@@ -1,7 +1,8 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router';
+import { Link as RouterLink, useNavigate } from 'react-router';
 import { authClient } from '../../hooks/useAuthStatus';
-import { Box, Button, TextField, Typography, Paper, Link as MuiLink } from '@mui/material';
+import { Alert, Box, Button, TextField, Typography, Link as MuiLink } from '@mui/material';
+import AuthLayout, { OrDivider, SocialButtons } from '../../components/layout/AuthLayout';
 import { Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 
 export default function SignInPage() {
@@ -37,145 +38,72 @@ export default function SignInPage() {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#121212',
-        color: '#f0f0f0',
-        px: 2,
-      }}
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to pick up where you left off."
+      footer={
+        <>
+          Don't have an account?{' '}
+          <MuiLink component={RouterLink} to="/sign-up" underline="hover">
+            Sign up
+          </MuiLink>
+        </>
+      }
     >
-      <Paper
-        sx={{
-          p: 4,
-          width: '100%',
-          maxWidth: 400,
-          backgroundColor: '#1e1e1e',
-          borderRadius: 2,
-        }}
-        elevation={3}
+      <Box
+        component="form"
+        onSubmit={handleSubmit}
+        sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
       >
-        <Typography variant="h4" sx={{ mb: 3, textAlign: 'center' }}>
-          Sign In
-        </Typography>
-
-        {error && (
-          <Typography color="error" sx={{ mb: 2, textAlign: 'center' }}>
-            {error}
-          </Typography>
-        )}
-
-        <Box
-          component="form"
-          onSubmit={handleSubmit}
-          sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-        >
-          <TextField
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            fullWidth
-            required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
-          />
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          fullWidth
+          required
+        />
+        <Box>
           <TextField
             label="Password"
             type="password"
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             fullWidth
             required
-            slotProps={{
-              input: {
-                sx: { color: '#f0f0f0' },
-              },
-              inputLabel: {
-                sx: { color: '#f0f0f0' },
-              },
-            }}
           />
-          <Button type="submit" variant="contained" color="primary" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign In'}
-          </Button>
-
-          <MuiLink
-            component="button"
-            variant="body2"
-            onClick={() => navigate('/forgot-password')}
-            sx={{ color: '#00bcd4', textAlign: 'center' }}
-          >
-            Forgot password?
-          </MuiLink>
+          <Box sx={{ textAlign: 'right', mt: 0.75 }}>
+            <MuiLink component={RouterLink} to="/forgot-password" variant="body2" underline="hover">
+              Forgot password?
+            </MuiLink>
+          </Box>
         </Box>
+        <Button type="submit" variant="contained" size="large" disabled={loading}>
+          {loading ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </Box>
 
-        <Box sx={{ my: 2, textAlign: 'center', color: '#888' }}>or</Box>
-
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'google' })}
-          >
-            Continue with Google
-          </Button>
-
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'discord' })}
-          >
-            Continue with Discord
-          </Button>
-
-          <Button
-            variant="outlined"
-            fullWidth
-            onClick={() => authClient.signIn.social({ provider: 'twitter' })}
-          >
-            Continue with X-Twitter
-          </Button>
-        </Box>
-
-        <Box sx={{ mt: 2, textAlign: 'center' }}>
-          <MuiLink
-            component="button"
-            variant="body2"
-            onClick={() => navigate('/sign-up')}
-            sx={{ color: '#00bcd4' }}
-          >
-            Don't have an account? Sign Up
-          </MuiLink>
-        </Box>
-      </Paper>
+      <OrDivider />
+      <SocialButtons onSelect={(provider) => authClient.signIn.social({ provider })} />
 
       <Dialog open={showVerificationDialog} onClose={() => setShowVerificationDialog(false)}>
         <DialogTitle>Verify your email</DialogTitle>
-
         <DialogContent>
           <Typography>A verification email has been sent to:</Typography>
-
           <Typography sx={{ mt: 1, fontWeight: 600 }}>{email}</Typography>
-
           <Typography sx={{ mt: 2, color: 'text.secondary' }}>
             Please check your inbox and click the verification link before signing in.
           </Typography>
         </DialogContent>
-
-        <DialogActions>
-          <Button onClick={() => setShowVerificationDialog(false)}>OK</Button>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button variant="contained" onClick={() => setShowVerificationDialog(false)}>
+            OK
+          </Button>
         </DialogActions>
       </Dialog>
-    </Box>
+    </AuthLayout>
   );
 }

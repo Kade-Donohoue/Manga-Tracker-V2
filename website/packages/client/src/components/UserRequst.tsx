@@ -1,19 +1,15 @@
 import React, { useState } from 'react';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
-
-import Select, { StylesConfig } from 'react-select';
-import CancelIcon from '@mui/icons-material/Cancel';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 
 import { toast } from 'react-toastify';
 import { useQueryClient } from '@tanstack/react-query';
 import { dropdownOption } from '../types';
 import { fetchPath } from '../vars';
-import { modalStyle } from '../AppStyles';
-import { customStyles } from '../styled/index';
+import { OptionSelect, SearchSelect } from './inputs/OptionSelect';
+import AppDialog from './AppDialog';
 import { useUserCategories } from '../hooks/useUserCategories';
 import { submitManga } from '../utils';
 
@@ -32,10 +28,14 @@ const UserRequestModal: React.FC<UserRequestModalProps> = ({ open, onClose, mang
   ];
   const [selectedType, setSelectedType] = useState<dropdownOption | null>(types[0]);
   const [isLoading, setIsLoading] = useState(false);
+  const [chapterUrl, setChapterUrl] = useState('');
+  const [reason, setReason] = useState('');
+  const urlInvalid = chapterUrl.trim() !== '' && !/^https?:\/\/\S+$/i.test(chapterUrl.trim());
 
   const handleRequestSubmission = async () => {
     if (isLoading) return toast.error('Already submitting!');
     if (!selectedType) return toast.error('No Request Type selected!');
+    if (urlInvalid) return toast.error('Chapter URL must be a full http(s) link');
 
     setIsLoading(true);
     const notif = toast.loading('Submitting Request...', { closeOnClick: true, draggable: true });
@@ -49,8 +49,14 @@ const UserRequestModal: React.FC<UserRequestModalProps> = ({ open, onClose, mang
         body: JSON.stringify({
           mangaIds,
           type: selectedType.value,
+          chapterUrl: chapterUrl.trim() || undefined,
+          notes: reason.trim() || undefined,
         }),
       });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      toast.success('Request submitted!');
+      setChapterUrl('');
+      setReason('');
     } catch (error) {
       toast.error('Failed to submit request!');
     } finally {
@@ -61,37 +67,52 @@ const UserRequestModal: React.FC<UserRequestModalProps> = ({ open, onClose, mang
   };
 
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="type-modal-title"
-      aria-describedby="type -modal-description"
+      title="Submit a request"
+      subtitle={
+        mangaIds.length > 1
+          ? `For ${mangaIds.length} manga. An admin will review it.`
+          : 'An admin will review it.'
+      }
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={handleRequestSubmission} variant="contained" disabled={isLoading}>
+            {isLoading ? 'Submitting…' : 'Submit request'}
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <label htmlFor="type-select">Choose a Request Type:</label>
-        <Select
-          name="types"
-          id="type-select"
-          value={selectedType}
-          onChange={setSelectedType}
-          options={types}
-          styles={customStyles as StylesConfig<dropdownOption, false>}
-          isSearchable={false}
-        />
-        <Button
-          onClick={handleRequestSubmission}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mb: 2 }}
-        >
-          {isLoading ? 'Loading...' : 'Submit Request!'}
-        </Button>
-        <SvgIcon onClick={onClose} sx={{ position: 'absolute', top: 10, right: 10 }}>
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <OptionSelect
+        id="type-select"
+        label="Request type"
+        value={selectedType}
+        onChange={setSelectedType}
+        options={types}
+      />
+      <TextField
+        fullWidth
+        label="Chapter URL (optional)"
+        placeholder="https://… a chapter of this manga"
+        value={chapterUrl}
+        onChange={(e) => setChapterUrl(e.target.value)}
+        error={urlInvalid}
+        helperText={
+          urlInvalid ? 'Enter a full http(s) link' : 'e.g. its new link if the site changed it'
+        }
+      />
+      <TextField
+        fullWidth
+        multiline
+        minRows={2}
+        label="Reason (optional)"
+        value={reason}
+        onChange={(e) => setReason(e.target.value.slice(0, 500))}
+        helperText={`${reason.length}/500`}
+      />
+    </AppDialog>
   );
 };
 

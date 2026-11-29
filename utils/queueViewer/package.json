@@ -1,9 +1,0 @@
-{
-  "main": "app.js",
-  "dependencies": {
-    "@bull-board/api": "^9.6.0",
-    "@bull-board/express": "^9.6.0",
-    "bullmq": "^6.3.3",
-    "express": "^5.2.1"
-  }
-}

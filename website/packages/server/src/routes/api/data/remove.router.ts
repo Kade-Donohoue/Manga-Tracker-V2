@@ -1,5 +1,6 @@
 import { createDb } from '@/db';
 import { createRouter } from '@/lib/create-app';
+import { bumpSync } from '@/lib/sync';
 import { requireAuth } from '@/middlewares/require-auth';
 import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
@@ -18,6 +19,7 @@ removeRouter.delete('/userManga/:mangaId', async (c) => {
     .delete(userData)
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
 
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' }, 200);
 });
 

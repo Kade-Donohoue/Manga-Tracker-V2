@@ -8,7 +8,7 @@ export interface TrackerHandle {
 export interface SiteAdapter {
   matches(url: URL): boolean;
   /**
-   * Must equal the `sourceId` the puppeteer server stores for this manga (the backend's
+   * Must equal the `sourceId` Kumo stores for this manga (the backend's
    * isTracking lookup is an exact match). May be async when it needs a site API call.
    */
   getSourceId(): string | Promise<string>;

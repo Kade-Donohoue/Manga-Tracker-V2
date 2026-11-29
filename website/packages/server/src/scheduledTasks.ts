@@ -12,13 +12,49 @@ import { and, count, eq, gte, inArray, or, sql, sum } from 'drizzle-orm';
 import { chunkArray, condValue } from '@/utils';
 import { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from '@/db/schema';
-import { number } from 'zod';
+import { RequestLog, getLog, logConfigFromEnv, withLog } from '@/lib/logger';
 
 export async function scheduled(event: ScheduledEvent, env: Environment, ctx: ExecutionContext) {
-  const db = createDb(env);
-  const date = today();
+  // Runs rarely, so its line is always printed (sampleRate 1)
+  const log = new RequestLog(
+    { ...logConfigFromEnv(env), sampleRate: 1 },
+    {
+      kind: 'cron',
+      cron: event.cron,
+      requestId: crypto.randomUUID(),
+      env: (env as { ENVIRONMENT?: string }).ENVIRONMENT,
+      scheduledFor: new Date(event.scheduledTime).toISOString(),
+    }
+  );
 
-  await Promise.all([generateUserStatsSnapshot(db, date), generateGlobalStatsSnapshot(db, date)]);
+  await withLog(log, async () => {
+    const db = createDb(env);
+    const date = today();
+    log.set({ date });
+
+    // allSettled: one snapshot failing shouldn't hide whether the other worked
+    const results = await Promise.allSettled([
+      timed('userStats', () => generateUserStatsSnapshot(db, date)),
+      timed('globalStats', () => generateGlobalStatsSnapshot(db, date)),
+    ]);
+    const failed = results.filter((r) => r.status === 'rejected');
+    log.flush({ outcome: failed.length ? 'failed' : 'ok' });
+    // Rethrow so the invocation still counts as failed in the Workers dashboard
+    if (failed.length) throw (failed[0] as PromiseRejectedResult).reason;
+  });
+}
+
+/** Run a cron step, recording its duration (and error) on the cron's log line. */
+async function timed(step: string, fn: () => Promise<void>) {
+  const log = getLog();
+  const start = Date.now();
+  try {
+    await fn();
+    log.set({ [`${step}Ms`]: Date.now() - start });
+  } catch (err) {
+    log.error(`${step} snapshot failed`, err, { step, [`${step}Ms`]: Date.now() - start });
+    throw err;
+  }
 }
 
 async function generateGlobalStatsSnapshot(db: DrizzleD1Database<typeof schema>, date: string) {
@@ -100,9 +136,12 @@ async function generateUserStatsSnapshot(db: DrizzleD1Database<typeof schema>, d
     }
   >();
 
+  const log = getLog();
+  let skippedRows = 0;
+  const skippedSamples: { userID: string; mangaId: unknown; err: string }[] = [];
+
   for (const row of rows) {
     try {
-      // console.log(row);
       const curr = calcCurrent(row);
       const last = calcLatest(row);
 
@@ -114,12 +153,18 @@ async function generateUserStatsSnapshot(db: DrizzleD1Database<typeof schema>, d
       data.totalCurrent += parseChapterNumber(curr);
       data.totalLatest += safeNumber(last);
     } catch (error) {
-      console.warn(
-        `Error processing row for user ${row.userID} row ${JSON.stringify(row.mangaId)}:`,
-        error
-      );
+      // Counted, with a few samples, instead of one log line per bad row
+      skippedRows++;
+      if (skippedSamples.length < 5) {
+        skippedSamples.push({ userID: row.userID, mangaId: row.mangaId, err: String(error) });
+      }
       continue; // Skip this row and continue with the next one
     }
+  }
+
+  log.set({ trackedRows: rows.length, users: statsByUser.size });
+  if (skippedRows) {
+    log.warn('Some tracked rows could not be counted', { skippedRows, skippedSamples });
   }
 
   const monthlyReads = await db
@@ -184,17 +229,16 @@ function thirtyDaysAgo() {
 }
 
 function parseChapterNumber(ch: unknown): number {
-  try {
-    const sanitized = String(ch).replace(/\.(?=.*\.)/g, '');
-    return parseFloat(sanitized) || 0;
-  } catch (error) {
-    console.warn(`Error parsing chapter number from "${ch}":`, error);
-    return 0;
-  }
+  const sanitized = String(ch).replace(/\.(?=.*\.)/g, '');
+  return parseFloat(sanitized) || 0;
 }
 
 function calcCurrent(row: any) {
-  if (!row.useAlt) return row.currentChap;
+  // Extras numbered past the real chapters count as the last real one (latest is the ceiling)
+  if (!row.useAlt) {
+    const current = parseChapterNumber(row.currentChap);
+    return row.latest == null ? current : Math.min(current, safeNumber(Number(row.latest)));
+  }
   const chapters = row.chapterTextList.split(',');
   return parseChapterNumber(chapters[row.currentIndex]);
 }

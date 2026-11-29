@@ -1,51 +1,54 @@
 import React from 'react';
-import { ThemeProvider, createTheme, CssBaseline, useMediaQuery } from '@mui/material';
+import { ThemeProvider, CssBaseline, useMediaQuery } from '@mui/material';
+import { createAppTheme, ThemePreference } from '../theme';
 
-interface DesignSystemProviderProps {
-  children: React.ReactNode;
+const STORAGE_KEY = 'theme';
+
+interface ThemeModeContextValue {
+  preference: ThemePreference;
+  setPreference: (pref: ThemePreference) => void;
 }
 
-export default function DesignSystemProvider({ children }: DesignSystemProviderProps) {
-  // Detect system theme
-  const prefersDarkMode = useMediaQuery('(prefers-color-scheme: dark)');
+const ThemeModeContext = React.createContext<ThemeModeContextValue>({
+  preference: 'system',
+  setPreference: () => {},
+});
 
-  // You can store the user preference in localStorage if needed
-  const storedTheme = typeof window !== 'undefined' ? localStorage.getItem('theme') : null;
-  const mode =
-    storedTheme === 'light' || storedTheme === 'dark'
-      ? storedTheme
-      : prefersDarkMode
-        ? 'dark'
-        : 'light';
+export const useThemeMode = () => React.useContext(ThemeModeContext);
 
-  const theme = React.useMemo(
-    () =>
-      createTheme({
-        palette: {
-          mode,
-          primary: {
-            main: '#6366f1', // Indigo
-          },
-          background: {
-            default: mode === 'dark' ? '#121212' : '#fff',
-            paper: mode === 'dark' ? '#1f1f1f' : '#fff',
-          },
-          text: {
-            primary: mode === 'dark' ? '#fff' : '#000',
-          },
-        },
-        typography: {
-          fontFamily: 'Roboto, Arial, sans-serif',
-        },
-      }),
-    [mode]
-  );
+function readPreference(): ThemePreference {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
+  } catch {
+    // storage unavailable
+  }
+  return 'system';
+}
+
+export default function DesignSystemProvider({ children }: { children: React.ReactNode }) {
+  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
+  const [preference, setPreferenceState] = React.useState<ThemePreference>(readPreference);
+
+  const setPreference = React.useCallback((pref: ThemePreference) => {
+    setPreferenceState(pref);
+    try {
+      localStorage.setItem(STORAGE_KEY, pref);
+    } catch {
+      // storage unavailable
+    }
+  }, []);
+
+  const mode = preference === 'system' ? (prefersDark ? 'dark' : 'light') : preference;
+  const theme = React.useMemo(() => createAppTheme(mode), [mode]);
+  const ctx = React.useMemo(() => ({ preference, setPreference }), [preference, setPreference]);
 
   return (
-    <ThemeProvider theme={theme}>
-      {/* CssBaseline applies global resets and default background color */}
-      <CssBaseline />
-      {children}
-    </ThemeProvider>
+    <ThemeModeContext.Provider value={ctx}>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        {children}
+      </ThemeProvider>
+    </ThemeModeContext.Provider>
   );
 }

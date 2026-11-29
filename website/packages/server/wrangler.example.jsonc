@@ -1,0 +1,95 @@
+// Copy to wrangler.jsonc (gitignored) and fill in your own resource names and IDs.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "manga-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-13",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      // The app prints one structured line per request instead (src/lib/logger.ts), with more
+      // useful fields. Leaving these on would add a second log event to every request.
+      "invocation_logs": false
+    }
+  },
+
+  // Dev (top level): `wrangler dev` and commands run without -e.
+  // Optional: route the dev Worker to your own domain.
+  // "routes": [{ "pattern": "dev.example.com/api/*", "zone_name": "example.com" }],
+  "vars": {
+    "ENVIRONMENT": "dev",
+    // Logging, see src/lib/logger.ts. Errors, warnings and slow requests are always logged;
+    // LOG_SAMPLE_RATE is the share of normal requests also logged.
+    "LOG_LEVEL": "info",
+    "LOG_SAMPLE_RATE": "1",
+    "LOG_SLOW_MS": "2000"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "dev-db-name-here",
+      "database_id": "dev-db-id-here",
+      "migrations_dir": "src/db/migrations",
+      "remote": true
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMG",
+      "bucket_name": "dev-bucket-name-here",
+      "preview_bucket_name": "dev-bucket-name-here",
+      "remote": true
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "dev-kv-id-here",
+      "preview_id": "dev-kv-id-here",
+      "remote": true
+    }
+  ],
+
+  "env": {
+    // Production: `-e production`, deploys as "manga-server-production".
+    // Bindings and vars are not inherited, so repeat every one here.
+    "production": {
+      // Routes are inherited; set prod's own here, or [] to manage them in the dashboard.
+      "routes": [],
+      "vars": {
+        "ENVIRONMENT": "production",
+        "LOG_LEVEL": "info",
+        // 5% of normal requests; raise it if traffic is low, lower it if near the daily cap
+        "LOG_SAMPLE_RATE": "0.05",
+        "LOG_SLOW_MS": "2000"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "prod-db-name-here",
+          "database_id": "prod-db-id-here",
+          "migrations_dir": "src/db/migrations",
+          "remote": true
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "IMG",
+          "bucket_name": "prod-bucket-name-here",
+          "preview_bucket_name": "prod-bucket-name-here",
+          "remote": true
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "KV",
+          "id": "prod-kv-id-here",
+          "preview_id": "prod-kv-id-here",
+          "remote": true
+        }
+      ]
+    }
+  }
+}

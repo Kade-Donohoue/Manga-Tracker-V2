@@ -6,6 +6,7 @@ import { openAPI, admin } from 'better-auth/plugins';
 import { Environment } from '@/env';
 import { sendEmail } from '@/email';
 import { waitUntil } from 'cloudflare:workers';
+import { getLog } from '@/lib/logger';
 
 const encoder = new TextEncoder();
 
@@ -33,15 +34,11 @@ async function hashPassword(password: string) {
 
   const hash = new Uint8Array(derived);
 
-  console.log('stored hash:', hash);
-
   return `${btoa(String.fromCharCode(...salt))}.${btoa(String.fromCharCode(...hash))}`;
 }
 
 async function verifyPassword(password: string, stored: string) {
   const [saltB64, hashB64] = stored.split('.');
-
-  console.log('stored hash:', hashB64);
 
   const salt = Uint8Array.from(atob(saltB64), (c) => c.charCodeAt(0));
   const expected = Uint8Array.from(atob(hashB64), (c) => c.charCodeAt(0));
@@ -70,6 +67,23 @@ async function verifyPassword(password: string, stored: string) {
   return actual.every((v, i) => v === expected[i]);
 }
 
+/**
+ * Sends in the background (waitUntil), after the request's log line is printed, so a failure
+ * would otherwise vanish as an unhandled rejection. The log is captured now, while the request
+ * is current, and a failure is printed as its own line tied to the request.
+ */
+function sendEmailLogged(
+  env: Environment,
+  template: string,
+  userId: string,
+  message: Parameters<typeof sendEmail>[1]
+) {
+  const log = getLog();
+  return sendEmail(env, message).catch((err) => {
+    log.error('Sending email failed', err, { template, emailUserId: userId });
+  });
+}
+
 export const createAuth = (env: Environment) => {
   const db = createDb(env);
   return betterAuth({
@@ -79,9 +93,9 @@ export const createAuth = (env: Environment) => {
       requireEmailVerification: true,
       sendResetPassword: async ({ user, url }) => {
         // SES-backed reset password email
-        console.log(`Password Reset For ${user.email}`);
+        getLog().info('Password reset email queued', { emailUserId: user.id });
         waitUntil(
-          sendEmail(env, {
+          sendEmailLogged(env, 'resetPassword', user.id, {
             to: user.email,
             subject: 'Reset your password',
             text: `Click the link to reset your password: ${url}`,
@@ -101,8 +115,9 @@ export const createAuth = (env: Environment) => {
     emailVerification: {
       sendVerificationEmail: async ({ user, url }) => {
         // SES-backed verification email
+        getLog().info('Verification email queued', { emailUserId: user.id });
         waitUntil(
-          sendEmail(env, {
+          sendEmailLogged(env, 'verifyEmail', user.id, {
             to: user.email,
             subject: 'Verify your email address',
             text: `Click the link to verify your email: ${url}`,
@@ -154,9 +169,15 @@ export const createAuth = (env: Environment) => {
       },
     },
     logger: {
-      level: 'debug',
+      // better-auth's debug/info output is several lines per auth request; only take it when
+      // debugging, otherwise just its warnings and errors
+      level: env.LOG_LEVEL === 'debug' ? 'debug' : 'warn',
       log: (level, message, ...args) => {
-        console.log(`[${level}] ${message}`, ...args);
+        const log = getLog();
+        const fields = args.length ? { source: 'better-auth', args } : { source: 'better-auth' };
+        if (level === 'error') log.error(`auth: ${message}`, args.find((a) => a instanceof Error), fields);
+        else if (level === 'warn') log.warn(`auth: ${message}`, fields);
+        else log.debug(`auth: ${message}`, fields);
       },
     },
   });

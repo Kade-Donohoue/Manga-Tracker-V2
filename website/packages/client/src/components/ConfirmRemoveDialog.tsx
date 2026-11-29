@@ -19,14 +19,12 @@ export default function ConfirmRemoveDialog({
   itemName = 'this item',
 }: ConfirmRemoveDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>Confirm Removal</DialogTitle>
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Remove {itemName}?</DialogTitle>
       <DialogContent>
-        <DialogContentText>
-          Are you sure you want to remove {itemName}? This action cannot be undone.
-        </DialogContentText>
+        <DialogContentText>This can't be undone.</DialogContentText>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose}>Cancel</Button>
         <Button onClick={onConfirm} color="error" variant="contained">
           Remove

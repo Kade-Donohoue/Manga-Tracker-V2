@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router';
 import { ToastContainer } from 'react-toastify';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 
 import DesignSystemProvider from './components/DesignSystemProvider';
 
@@ -11,20 +11,16 @@ import tracked from './pages/command/viewTracked';
 import settings from './pages/settings';
 import friends from './pages/command/friends/friendsContainer';
 
-import ArtTrackIcon from '@mui/icons-material/ArtTrack';
+import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import AnalyticsIcon from '@mui/icons-material/Analytics';
 import BugReportIcon from '@mui/icons-material/BugReport';
 import GroupIcon from '@mui/icons-material/Group';
 import SettingsIcon from '@mui/icons-material/Settings';
-import MenuIcon from '@mui/icons-material/Menu';
 
-import * as S from './AppStyles';
-import IconButton from '@mui/material/IconButton';
 import { queryClient } from './queryClient';
-import Box from '@mui/material/Box';
 import { useTheme } from '@mui/material/styles';
-import useMediaQuery from '@mui/material/useMediaQuery';
+import AppShell, { ShellRoute } from './components/layout/AppShell';
 import AddContainer from './pages/command/addManga/AddContainer';
 import ChangelogModal from './components/ChangelogModal';
 
@@ -38,200 +34,147 @@ import ForgotPasswordPage from './pages/auth/forgotPasswordPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 import { useAutoPush } from './hooks/useAutoPush';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
+import { useSyncPoll } from './hooks/useSyncPoll';
+import {
+  detectExtensionBrowser,
+  startExtensionBridge,
+  useExtension,
+  useExtensionUpdate,
+} from './hooks/useExtension';
+import ExtensionIcon from '@mui/icons-material/ExtensionOutlined';
+import { toast } from 'react-toastify';
 import TermsOfService from './pages/policies/tos';
 import PrivacyPolicy from './pages/policies/privacy';
 import CookiePolicy from './pages/policies/cookie';
-import { ComponentType, JSX, ReactNode } from 'react';
+import { JSX } from 'react';
+import { LoadingScreen } from './components/LoadingScreen';
 
-interface CenteredPageProps {
-  children: React.ReactNode;
-}
-
-const CenteredPage: React.FC<CenteredPageProps> = ({ children }) => (
-  <div
-    style={{
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-      height: '100vh',
-      backgroundColor: '#1a1a1a',
-    }}
-  >
-    {children}
-  </div>
-);
-
-interface AppRoute {
-  path: string;
-  name: string;
-  icon: any;
+interface AppRoute extends ShellRoute {
   component: () => JSX.Element;
   role?: string;
 }
 
-const routes: Record<string, AppRoute> = {
-  tracked: {
+const routes: AppRoute[] = [
+  {
     path: '/tracked',
-    name: 'View Tracked',
-    icon: ArtTrackIcon,
+    name: 'Library',
+    shortName: 'Library',
+    icon: CollectionsBookmarkIcon,
     component: tracked,
+    section: 'main',
   },
-  addManga: {
+  {
     path: '/addManga',
     name: 'Add Manga',
+    shortName: 'Add',
     icon: AddCircleIcon,
     component: AddContainer,
+    section: 'main',
   },
-  stats: {
+  {
     path: '/stats',
     name: 'Statistics',
+    shortName: 'Stats',
     icon: AnalyticsIcon,
     component: stats,
+    section: 'main',
   },
-  friends: {
+  {
     path: '/friends',
     name: 'Friends',
     icon: GroupIcon,
     component: friends,
+    section: 'main',
   },
-  settings: {
+  {
     path: '/settings',
     name: 'Settings',
     icon: SettingsIcon,
     component: settings,
+    section: 'secondary',
   },
-  debug: {
+  {
     path: '/debug',
     name: 'Admin',
     icon: BugReportIcon,
     component: admin,
     role: 'admin',
+    section: 'secondary',
   },
-};
+];
 
 export function RootedApp() {
-  const theme = useTheme();
-  const [sideBarExpanded, setSideBarExpanded] = React.useState(true);
-  const location = useLocation();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-  const { isLoggedIn, isLoading, session, user } = useAuthStatus();
+  const { isLoading, session, user } = useAuthStatus();
 
   useServiceWorkerUpdate();
+  useSyncPoll(!isLoading && !!session);
+  useExtensionUpdateToast();
+  const extension = useExtension();
+
+  const visibleRoutes: ShellRoute[] = routes.filter(
+    (r) => !r.role || (!isLoading && r.role === user?.role) || session?.impersonatedBy
+  );
+  // Only for people who could install it and haven't; it's a link, not a route of its own
+  if (extension.status === 'missing' && detectExtensionBrowser()) {
+    visibleRoutes.push({
+      path: '/settings#extension',
+      name: 'Get the extension',
+      icon: ExtensionIcon,
+      section: 'secondary',
+    });
+  }
 
   return (
-    <S.SiteWrapper>
+    <AppShell routes={visibleRoutes} user={user}>
       <ChangelogModal changelogs={changelogs} />
-      {/* Sidebar / Bottom Nav */}
-      {!isMobile ? (
-        // Desktop / Tablet Sidebar
-        <Box
-          sx={{
-            width: sideBarExpanded ? 200 : 65,
-            display: 'flex',
-            flexDirection: 'column',
-            border: '1px solid',
-            borderColor: 'divider',
-            flexShrink: 0,
-          }}
-        >
-          {/* Collapse Button */}
-          <IconButton
-            onClick={() => setSideBarExpanded(!sideBarExpanded)}
-            sx={{
-              width: '100%',
-              height: 56,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderRadius: 0,
-              mb: 1,
-            }}
-          >
-            <MenuIcon sx={{ fontSize: 30, color: 'white' }} />
-          </IconButton>
+      <Routes>
+        {routes.map((r) => (
+          <Route key={r.path} path={r.path} element={<r.component />} />
+        ))}
+      </Routes>
+    </AppShell>
+  );
+}
 
-          {/* Nav Items */}
-          <Box
-            sx={{
-              flex: 1,
-              overflowY: 'auto',
-              '&::-webkit-scrollbar': { width: 6 },
-              '&::-webkit-scrollbar-thumb': {
-                backgroundColor: 'rgba(255,255,255,0.2)',
-                borderRadius: 3,
-              },
-            }}
-          >
-            <S.Ul>
-              {Object.values(routes)
-                .filter(
-                  (r) => !r.role || (!isLoading && r.role === user.role) || session?.impersonatedBy
-                )
-                .map((r) => (
-                  <S.Li
-                    key={r.path}
-                    to={r.path}
-                    selected={location.pathname === r.path}
-                    sx={{
-                      display: 'flex',
-                      gap: 1,
-                    }}
-                  >
-                    <r.icon sx={{ fontSize: 20 }} />
-                    {sideBarExpanded && <span>{r.name}</span>}
-                  </S.Li>
-                ))}
-            </S.Ul>
-          </Box>
-        </Box>
-      ) : (
-        // Mobile Bottom Bar
-        <Box
-          sx={{
-            position: 'fixed',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 56,
-            borderTop: '1px solid',
-            borderColor: 'divider',
-            display: 'flex',
-            justifyContent: 'space-around',
-            alignItems: 'center',
-            backgroundColor: theme.palette.background.paper,
-            zIndex: 10,
-          }}
-        >
-          {Object.values(routes)
-            .filter(
-              (r) => !r.role || (!isLoading && r.role === user.role) || session?.impersonatedBy
-            )
-            .map((r) => (
-              <S.Li
-                key={r.path}
-                to={r.path}
-                selected={location.pathname === r.path}
-                sx={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  display: 'flex',
-                }}
-              >
-                <r.icon sx={{ fontSize: 24 }} />
-              </S.Li>
-            ))}
-        </Box>
-      )}
+const UPDATE_TOAST_KEY = 'extensionUpdateToastShown';
 
-      {/* Main Content */}
-      <Box sx={{ flex: 1, overflow: 'auto', pb: isMobile ? 7 : 0 }}>
-        <Routes>
-          {Object.values(routes).map((r) => (
-            <Route key={r.path} path={r.path} element={<r.component />} />
-          ))}
-        </Routes>
-      </Box>
-    </S.SiteWrapper>
+/** One toast per new extension version, pointing at Settings > Extension. */
+function useExtensionUpdateToast() {
+  const update = useExtensionUpdate();
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (!update) return;
+    try {
+      if (localStorage.getItem(UPDATE_TOAST_KEY) === update) return;
+      localStorage.setItem(UPDATE_TOAST_KEY, update);
+    } catch {
+      // Without storage this could repeat every load; skip it rather than nag
+      return;
+    }
+    toast.info(`Extension version ${update} is available. Click for details.`, {
+      onClick: () => navigate('/settings#extension'),
+    });
+  }, [update, navigate]);
+}
+
+startExtensionBridge();
+
+function ThemedToastContainer() {
+  const theme = useTheme();
+  return (
+    <ToastContainer
+      position="top-right"
+      autoClose={5000}
+      hideProgressBar={false}
+      newestOnTop={false}
+      closeOnClick
+      rtl={false}
+      pauseOnFocusLoss={false}
+      draggable
+      pauseOnHover
+      theme={theme.palette.mode}
+    />
   );
 }
 
@@ -240,7 +183,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   useAutoPush(true);
 
-  if (isLoading) return <div>loading...</div>;
+  if (isLoading) return <LoadingScreen />;
 
   if (!isLoggedIn) return <Navigate to="/home" replace />;
 
@@ -344,18 +287,7 @@ export default function App() {
             />
           </Routes>
         </Router>
-        <ToastContainer
-          position="top-right"
-          autoClose={5000}
-          hideProgressBar={false}
-          newestOnTop={false}
-          closeOnClick
-          rtl={false}
-          pauseOnFocusLoss={false}
-          draggable
-          pauseOnHover
-          theme="dark"
-        />
+        <ThemedToastContainer />
       </DesignSystemProvider>
     </QueryClientProvider>
   );

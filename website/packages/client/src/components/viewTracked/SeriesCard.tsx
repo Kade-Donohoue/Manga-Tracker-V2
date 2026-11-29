@@ -11,11 +11,13 @@ import CardContent from '@mui/material/CardContent';
 import CardMedia from '@mui/material/CardMedia';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import Stack from '@mui/material/Stack';
 import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
+import { alpha } from '@mui/material/styles';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { useUISetting } from '../../hooks/useUiSetting';
-import Checkbox from '@mui/material/Checkbox';
+import { readingProgress } from './readingProgress';
 
 interface Props {
   data: mangaDetails;
@@ -50,12 +52,6 @@ export default function SeriesCard({
     );
   };
 
-  const checkIndexInRange = (index: number, listLength: number) => {
-    if (index < 0) return 0;
-    if (index < listLength) return index;
-    return listLength - 1;
-  };
-
   const handleAuxClick = (event: React.MouseEvent, mangaId: string) => {
     if (!data) return;
     if (event.button === 1) {
@@ -67,47 +63,45 @@ export default function SeriesCard({
     }
   };
 
-  const currentChapterStr = data.chapterTextList[
-    checkIndexInRange(data.currentIndex, data.chapterTextList.length)
-  ]
-    .match(/[0-9.]+/g)
-    ?.join('.');
-  const totalChaptersStr = data.chapterTextList[data.chapterTextList.length - 1]
-    .match(/[0-9.]+/g)
-    ?.join('.');
-
-  const currentChapter = currentChapterStr ? parseFloat(currentChapterStr) : 0;
-  const totalChapters = totalChaptersStr ? parseFloat(totalChaptersStr) : 0;
-
-  const progress =
-    typeof currentChapter === 'number' && typeof totalChapters === 'number' && totalChapters > 0
-      ? Math.max(0, Math.min(100, (currentChapter / totalChapters) * 100))
-      : 0;
+  const {
+    current: currentChapter,
+    latest: totalChapters,
+    unread,
+    percent: progress,
+  } = readingProgress(data);
 
   const coverIndex =
     data.userCoverIndex != null && data.userCoverIndex >= 0
       ? data.userCoverIndex
       : (data.imageIndexes ?? 0);
 
+  const category = data.userCat ? findCat(data.userCat) : null;
+  const title = data.userTitle ? data.userTitle : data.mangaName;
+  const friends = data.friends.filter((val) => val);
+
   return (
     <Card
-      elevation={3}
-      sx={{
-        width: 280,
-        borderRadius: 2,
-        overflow: 'visible',
+      sx={(theme) => ({
         position: 'relative',
-        bgcolor: 'background.paper',
-        outline: selected ? '3px solid #90caf9' : undefined,
-        opacity: selectionMode && !selected ? 0.7 : 1,
-        transform: selected ? 'scale(0.98)' : undefined,
-      }}
+        overflow: 'hidden',
+        borderRadius: 1,
+        transition: theme.transitions.create(['transform', 'border-color', 'opacity'], {
+          duration: theme.transitions.duration.shorter,
+        }),
+        borderColor: selected ? 'primary.main' : 'divider',
+        outline: selected ? `2px solid ${theme.palette.primary.main}` : 'none',
+        opacity: selectionMode && !selected ? 0.75 : 1,
+        '&:hover': {
+          transform: 'translateY(-2px)',
+          borderColor: selected ? 'primary.main' : alpha(theme.palette.text.primary, 0.2),
+        },
+        '&:hover .cover-img': { transform: 'scale(1.03)' },
+      })}
       onContextMenu={(e) => handleContextMenu(e, data.mangaId)}
     >
       <CardActionArea
         onClick={(e) => {
-          console.log(e.ctrlKey, selectionMode);
-          if (e.shiftKey || e.ctrlKey || selectionMode) {
+          if (e.shiftKey || e.ctrlKey || e.metaKey || selectionMode) {
             if (!selectionMode) {
               enableSelectionMode();
             }
@@ -120,22 +114,19 @@ export default function SeriesCard({
           openMangaOverview(data.mangaId);
         }}
         onAuxClick={(e) => handleAuxClick(e, data.mangaId)}
-        sx={{ display: 'block', textAlign: 'left' }}
+        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', height: '100%' }}
       >
-        {/* Card Media Container*/}
+        {/* Cover */}
         <Box
           sx={{
-            width: '100%',
-            height: compactCardsEnabled ? 150 : 0,
-            paddingTop: compactCardsEnabled ? 0 : `${(720 / 480) * 100}%`, // maintain 480:720 (2:3) aspect ratio
             position: 'relative',
+            aspectRatio: compactCardsEnabled ? '4 / 3' : '2 / 3',
             overflow: 'hidden',
-            borderTopLeftRadius: 8,
-            borderTopRightRadius: 8,
-            backgroundColor: 'grey.200',
+            bgcolor: 'background.raised',
           }}
         >
           <CardMedia
+            className="cover-img"
             component="img"
             image={`${import.meta.env.VITE_IMG_URL}/${data.mangaId}/${coverIndex}`}
             alt={`Cover for ${data.mangaName}`}
@@ -143,9 +134,10 @@ export default function SeriesCard({
               position: 'absolute',
               inset: 0,
               width: '100%',
-              height: compactCardsEnabled ? 350 : '100%',
+              height: '100%',
               objectFit: 'cover',
-              display: 'block',
+              objectPosition: 'top',
+              transition: 'transform 0.3s ease',
             }}
             loading="lazy"
             onError={(e) => {
@@ -153,87 +145,158 @@ export default function SeriesCard({
                 `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
             }}
           />
-          {/* Category chip on top-left */}
-          {data.userCat && (
+
+          {category && (
             <Chip
-              label={findCat(data.userCat)?.label}
+              label={category.label}
               size="small"
               sx={{
                 position: 'absolute',
                 top: 8,
                 left: 8,
-                bgcolor: 'rgba(0,0,0,0.65)',
-                color: findCat(data.userCat)?.color || 'common.white',
+                // leave room for the friend avatars / selection check in the top-right
+                maxWidth:
+                  friends.length > 0 && !selectionMode ? 'calc(100% - 84px)' : 'calc(100% - 52px)',
+                height: 22,
+                fontSize: '0.7rem',
                 fontWeight: 600,
-                borderRadius: 1,
+                color: 'common.white',
+                bgcolor: 'rgba(0,0,0,0.6)',
+                backdropFilter: 'blur(6px)',
+                '&::before': {
+                  content: '""',
+                  width: 8,
+                  height: 8,
+                  ml: 1,
+                  borderRadius: '50%',
+                  bgcolor: category.color || 'grey.400',
+                  flexShrink: 0,
+                },
+                '& .MuiChip-label': { pl: 0.75 },
               }}
             />
           )}
-        </Box>
 
-        <CardContent sx={{ pt: 1, pb: 2 }}>
-          <Stack spacing={0.5}>
-            <Typography
-              variant="subtitle1"
-              component="h3"
-              noWrap
-              title={data.userTitle ? data.userTitle : data.mangaName}
-              sx={{ fontWeight: 700 }}
-            >
-              {data.userTitle ? data.userTitle : data.mangaName}
-            </Typography>
-
-            <Box
+          {friends.length > 0 && !selectionMode && (
+            <AvatarGroup
+              max={4}
               sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                '& .MuiAvatar-root': {
+                  width: 22,
+                  height: 22,
+                  fontSize: '0.6rem',
+                  // same tint as the category chip so the avatars read as UI, not part of the cover
+                  border: '2px solid rgba(0,0,0,0.6)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+                },
               }}
             >
-              <Typography variant="body2" color="text.secondary">
-                Chapter: {currentChapter ?? '—'} / {totalChapters ?? '—'}
-              </Typography>
+              {friends.map((friend) => (
+                <Tooltip key={friend.userID} title={friend.userName}>
+                  <Avatar
+                    alt={friend.userName}
+                    src={
+                      friend.avatarUrl ??
+                      `https://api.dicebear.com/7.x/thumbs/svg?seed=${friend.userID}`
+                    }
+                  />
+                </Tooltip>
+              ))}
+            </AvatarGroup>
+          )}
 
-              <AvatarGroup max={4} sx={{ '& .MuiAvatar-root': { width: 16, height: 16 } }}>
-                {data.friends
-                  .filter((val) => val)
-                  .map((friend) => (
-                    <Tooltip key={friend.userID} title={friend.userName}>
-                      <Avatar
-                        alt={friend.userName}
-                        src={
-                          friend.avatarUrl ??
-                          `https://api.dicebear.com/7.x/thumbs/svg?seed=${friend.userID}`
-                        }
-                      />
-                    </Tooltip>
-                  ))}
-              </AvatarGroup>
+          {selectionMode && (
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                display: 'flex',
+                borderRadius: '50%',
+                bgcolor: selected ? 'background.paper' : 'rgba(0,0,0,0.45)',
+                color: selected ? 'primary.main' : 'common.white',
+              }}
+            >
+              {selected ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
             </Box>
+          )}
 
-            {progressBarEnabled ? (
-              <Box sx={{ width: '100%', mt: 1 }}>
-                <LinearProgress variant="determinate" value={progress} />
-              </Box>
-            ) : (
-              <div />
-            )}
-          </Stack>
-        </CardContent>
-
-        {selectionMode && (
-          <Checkbox
-            checked={selected}
+          {/* Bottom overlay: chapter + unread + progress */}
+          <Box
             sx={{
               position: 'absolute',
-              top: 8,
-              right: 8,
-              zIndex: 2,
-              bgcolor: 'rgba(0,0,0,0.5)',
-              borderRadius: '50%',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              pt: 4,
+              px: 1.25,
+              pb: progressBarEnabled ? 1 : 1.25,
+              color: 'common.white',
+              background:
+                'linear-gradient(to top, rgba(0,0,0,0.85), rgba(0,0,0,0.5) 55%, transparent)',
             }}
-          />
-        )}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography variant="caption" sx={{ fontWeight: 600, flex: 1, lineHeight: 1.2 }}>
+                Ch. {currentChapter ?? '—'}
+                <Box component="span" sx={{ opacity: 0.7 }}>
+                  {' '}
+                  / {totalChapters ?? '—'}
+                </Box>
+              </Typography>
+              {unread > 0 && (
+                <Box
+                  sx={{
+                    px: 0.75,
+                    borderRadius: 1,
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    lineHeight: '18px',
+                  }}
+                >
+                  {unread} unread
+                </Box>
+              )}
+            </Box>
+            {progressBarEnabled && (
+              <LinearProgress
+                variant="determinate"
+                value={progress}
+                sx={{
+                  mt: 0.75,
+                  height: 4,
+                  borderRadius: 1,
+                  bgcolor: 'rgba(255,255,255,0.25)',
+                }}
+              />
+            )}
+          </Box>
+        </Box>
+
+        {/* Title */}
+        <CardContent sx={{ p: 1.25, '&:last-child': { pb: 1.25 }, flex: 1 }}>
+          <Typography
+            variant="body2"
+            component="h3"
+            title={title}
+            sx={{
+              fontWeight: 600,
+              lineHeight: 1.35,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+              minHeight: '2.7em',
+            }}
+          >
+            {title}
+          </Typography>
+        </CardContent>
       </CardActionArea>
     </Card>
   );

@@ -1,0 +1,1 @@
+ALTER TABLE `userRequests` ADD `chapterUrl` text;

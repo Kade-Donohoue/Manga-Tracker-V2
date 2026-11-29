@@ -280,7 +280,7 @@ export function CategoryManager() {
           const newCategory: categoryOption = {
             value: `user:custom-${Date.now()}`,
             label: 'New Category',
-            color: '#FFFFFF',
+            color: '#6366f1', // visible in light and dark mode
             stats: true,
             public: false,
             position: categories.length,

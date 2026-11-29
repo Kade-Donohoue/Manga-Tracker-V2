@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
-
-import Select, { StylesConfig } from 'react-select';
-import CancelIcon from '@mui/icons-material/Cancel';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
 
 import { toast } from 'react-toastify';
+import { finishToast } from '../notify';
 import { useQueryClient } from '@tanstack/react-query';
 import { dropdownOption } from '../types';
 import { fetchPath } from '../vars';
-import { modalStyle } from '../AppStyles';
-import { customStyles } from '../styled/index';
+import { OptionSelect, SearchSelect } from './inputs/OptionSelect';
+import AppDialog from './AppDialog';
 import { useUserCategories } from '../hooks/useUserCategories';
 import { submitManga } from '../utils';
 
@@ -55,93 +53,64 @@ const AddMangaModal: React.FC<AddMangaModalProps> = ({ open, onClose }) => {
 
       queryClient.invalidateQueries({ queryKey: ['userManga'] });
       if (errors.length === 0) {
-        toast.update(notif, {
-          render: 'Manga Successfully Added!',
-          type: 'success',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'success', 'Manga Successfully Added!');
         setUrls('');
       } else {
-        toast.update(notif, {
-          render: 'Some Manga Failed!',
-          type: 'error',
-          isLoading: false,
-          autoClose: 5000,
-        });
+        finishToast(notif, 'error', 'Some Manga Failed!');
         setErrorMessages(errors.map((e) => `${e.url}: ${e.message}`));
       }
 
       onClose();
     } catch (err) {
       console.error(err);
-      toast.update(notif, {
-        render: 'An Unknown Error Occurred',
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-      });
+      finishToast(notif, 'error', 'An Unknown Error Occurred');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="cat-modal-title"
-      aria-describedby="cat-modal-description"
+      title="Add manga"
+      subtitle="Paste one or more chapter links, separated by commas."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={handleAddManga} variant="contained" disabled={isLoading}>
+            {isLoading ? 'Adding…' : 'Add manga'}
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <label htmlFor="chapURL">Enter Chapter URL(s):</label>
-        <input
-          type="text"
-          id="chapURL"
-          value={urls}
-          onChange={(e) => setUrls(e.target.value)}
-          placeholder="https://mangaURL1.com/manga/chapter,https://mangaURL2.com/manga/chapter"
-          style={{
-            width: '100%',
-            padding: '12px 20px',
-            marginBottom: '8px',
-            borderRadius: '4px',
-            boxSizing: 'border-box',
-          }}
-        />
-        <br />
-        <label htmlFor="cat-select">Choose a Category:</label>
-        <Select
-          name="categories"
-          id="cat-select"
-          value={selectedCat}
-          onChange={setSelectedCat}
-          options={catOptions}
-          styles={customStyles as StylesConfig<dropdownOption, false>}
-          isSearchable={false}
-        />
-        <br />
-        {errorMessages.length > 0 && (
-          <Box sx={{ color: 'red', mb: 2 }}>
-            {errorMessages.map((msg, i) => (
-              <div key={i}>{msg}</div>
-            ))}
-          </Box>
-        )}
-        <Button
-          onClick={handleAddManga}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mb: 2 }}
-        >
-          {isLoading ? 'Loading...' : 'Add Manga!'}
-        </Button>
-        <SvgIcon onClick={onClose} sx={{ position: 'absolute', top: 10, right: 10 }}>
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <TextField
+        id="chapURL"
+        label="Chapter URL(s)"
+        value={urls}
+        onChange={(e) => setUrls(e.target.value)}
+        placeholder="https://mangaURL1.com/manga/chapter, https://mangaURL2.com/manga/chapter"
+        fullWidth
+        multiline
+        minRows={2}
+        autoFocus
+      />
+      <OptionSelect
+        id="cat-select"
+        label="Category"
+        value={selectedCat}
+        onChange={setSelectedCat}
+        options={catOptions}
+        loading={isLoadingCats}
+      />
+      {errorMessages.length > 0 && (
+        <Alert severity="error">
+          {errorMessages.map((msg, i) => (
+            <div key={i}>{msg}</div>
+          ))}
+        </Alert>
+      )}
+    </AppDialog>
   );
 };
 

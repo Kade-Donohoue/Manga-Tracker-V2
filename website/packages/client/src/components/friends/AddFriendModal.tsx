@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
-import CancelIcon from '@mui/icons-material/Cancel';
 import { toast } from 'react-toastify';
+import { finishToast } from '../../notify';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetchPath } from '../../vars';
-import { modalStyle } from '../../AppStyles';
 
-import Modal from '@mui/material/Modal';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import SvgIcon from '@mui/material/SvgIcon';
+import TextField from '@mui/material/TextField';
+import AppDialog from '../AppDialog';
 
 interface addFriendModalProps {
   open: boolean;
@@ -38,60 +36,46 @@ const AddFriendModal: React.FC<addFriendModalProps> = ({ open, onClose }) => {
 
     setIsLoading(false);
     if (!results.ok) {
-      return toast.update(notif, {
-        render: ((await results.json()) as any).message,
-        type: 'error',
-        isLoading: false,
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: true,
-        draggable: true,
-        progress: 0,
-      });
+      return finishToast(notif, 'error', ((await results.json()) as any).message);
     }
 
-    toast.update(notif, {
-      render: 'Request Sent!',
-      type: 'success',
-      isLoading: false,
-      autoClose: 5000,
-      hideProgressBar: false,
-      closeOnClick: true,
-      draggable: true,
-      progress: 0,
-    });
+    finishToast(notif, 'success', 'Request Sent!');
 
     queryClient.invalidateQueries({ queryKey: ['friends'] });
   }
 
   return (
-    <Modal
+    <AppDialog
       open={open}
       onClose={onClose}
-      aria-labelledby="cat-modal-title"
-      aria-describedby="cat-modal-description"
+      title="Add a friend"
+      subtitle="Send a friend request by username."
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={() => {
+              submitRequest();
+              onClose();
+            }}
+            variant="contained"
+            disabled={isLoading}
+          >
+            {isLoading ? 'Sending…' : 'Send request'}
+          </Button>
+        </>
+      }
     >
-      <Box sx={{ width: '80vw', ...modalStyle }}>
-        <label htmlFor="UIn">Enter Friends Name:</label>
-        <input type="text" id="UIn" name="iIn" placeholder="Person1234" autoComplete="off" />
-        <br />
-        <Button
-          onClick={() => {
-            submitRequest();
-            onClose();
-          }}
-          variant="contained"
-          color="primary"
-          fullWidth
-          sx={{ mb: 2 }}
-        >
-          {isLoading ? 'Loading...' : 'Send Request!'}
-        </Button>
-        <SvgIcon onClick={onClose} sx={{ position: 'absolute', top: 10, right: 10 }}>
-          <CancelIcon sx={{ color: 'white' }} />
-        </SvgIcon>
-      </Box>
-    </Modal>
+      <TextField
+        id="UIn"
+        name="iIn"
+        label="Username"
+        placeholder="Person1234"
+        autoComplete="off"
+        fullWidth
+        autoFocus
+      />
+    </AppDialog>
   );
 };
 

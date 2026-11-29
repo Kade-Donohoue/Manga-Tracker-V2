@@ -87,3 +87,12 @@ export function setFetchPath(path: string) {
   fetchPath = path;
   // console.log(path)
 }
+
+/**
+ * Where to install the browser extension. The Chrome listing is unlisted (only reachable by this
+ * link). Firefox's signed .xpi is self-hosted; its link comes from GET /api/extension/latest.
+ */
+export const EXTENSION_LINKS = {
+  chrome:
+    'https://chromewebstore.google.com/detail/tomari-manga-tracker/dfklhkajfcfomnlhjcchnmhmhdgchpgj',
+} as const;

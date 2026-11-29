@@ -1,0 +1,83 @@
+// Copy to config.jsonc. Every setting is optional except the three marked "required"; a missing
+// one uses its default (the values shown here). CONFIG.md describes each setting in detail.
+{
+  // This server's HTTP API, called by the website
+  "server": {
+    "port": 80,
+    // "127.0.0.1" to listen on this machine only (e.g. behind a Cloudflare Tunnel on the same machine)
+    "host": "0.0.0.0",
+    // Required. Must match the website's KUMO_PASSWORD. Generate: openssl rand -base64 32
+    // The KUMO_PASSWORD environment variable overrides this.
+    "password": "secret_Password_Change_Me",
+    // Set both to require a Cloudflare Access JWT on every request (README: Cloudflare Tunnel)
+    "cloudflareAccess": {
+      "teamDomain": "", // e.g. "myteam.cloudflareaccess.com"
+      "audience": "" // the Access application's AUD tag
+    }
+  },
+
+  // The website's server (Cloudflare Worker) this server reports to
+  "website": {
+    "url": "enter_url_here", // required
+    "apiKey": "API_Key_Here", // required: API key of an admin account
+    "gzipUpdateBody": false
+  },
+
+  // Job queue storage (Redis or Valkey)
+  "redis": {
+    "host": "127.0.0.1",
+    "port": 6379,
+    "password": "" // empty for a Redis without a password
+  },
+
+  "queue": {
+    "clearAtStart": true, // empty the site queues on startup
+    "keepCompletedUserJobs": 1000,
+    "keepFailedUserJobs": 5000,
+    "keepUpdateRuns": 12, // auto-update runs / refetches kept (each holds its scraped covers)
+    "keepUserBatches": 200
+  },
+
+  "browser": {
+    "headless": true // false shows the Chrome window
+  },
+
+  "logging": {
+    "level": "info", // error, warn, info or debug
+    "timestamps": true
+  },
+
+  // Discord-style webhooks
+  "notifications": {
+    "webhookUrls": [],
+    "updateSuccess": false,
+    "updateFailure": true,
+    "mangaListFetchFailure": true
+  },
+
+  // Per-site scrapers. A missing site or field uses that site's default; "comix": false disables one.
+  "sites": {
+    // jobTimeoutMs: a scrape still running after this fails (default 5 minutes)
+    "asura": { "enabled": true, "concurrency": 1, "rateLimit": { "maxJobs": 1, "perMs": 2000 }, "jobTimeoutMs": 300000 },
+    "comix": { "enabled": true, "concurrency": 1, "rateLimit": null, "jobTimeoutMs": 1200000, "chapterListGapMs": { "min": 2500, "max": 5000 } },
+    "mangadex": { "enabled": true, "concurrency": 1, "rateLimit": null },
+    "mangadotnet": { "enabled": true, "concurrency": 1, "rateLimit": null },
+    "mangafire": { "enabled": true, "concurrency": 1, "rateLimit": { "maxJobs": 2, "perMs": 2000 } },
+    "manganato": { "enabled": true, "concurrency": 1, "rateLimit": null }
+  },
+
+  "autoUpdate": {
+    "runAtStart": true,
+    "repeat": true,
+    // When runs start: a cron pattern with seconds ("0 0 */2 * * *" = every 2 h on the hour).
+    // Empty = every intervalMs, on the clock (2 h -> 0:00, 2:00, 4:00, ...)
+    "schedule": "",
+    "timezone": "", // e.g. "America/New_York"; empty = this machine's
+    "intervalMs": 7200000, // 2 hours
+    "checkCoversEveryRun": false,
+    "coverCheckDays": 7,
+    "coverHashThreshold": 6,
+    "sendUnchangedManga": false,
+    "updateSourceIds": true
+  }
+}

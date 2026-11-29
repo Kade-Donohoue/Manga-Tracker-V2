@@ -1,0 +1,44 @@
+// Copy to config.jsonc (optional: with no config.jsonc, the defaults below are used).
+{
+  "server": {
+    // "127.0.0.1" = this machine only. The board can retry, promote and delete jobs, so only open
+    // it up ("0.0.0.0") behind something that checks who's asking, like Cloudflare Access.
+    "host": "127.0.0.1",
+    "port": 5911,
+    // Set both to require a Cloudflare Access JWT on every request (README: Cloudflare Access)
+    "cloudflareAccess": {
+      "teamDomain": "", // e.g. "myteam.cloudflareaccess.com"
+      "audience": "" // the Access application's AUD tag
+    }
+  },
+
+  // Redis to read. null = use the redis section of Kumo's config (kumoConfig below).
+  "redis": null,
+  // e.g. "redis": { "host": "127.0.0.1", "port": 6379, "password": "" },
+  "kumoConfig": "../kumo/config.jsonc",
+
+  "queues": {
+    // Queues are found in Redis automatically and re-checked this often
+    "refreshMs": 60000,
+    // Queues not to show (old ones that still have keys in Redis)
+    "hide": ["bulk-parent", "Mangapark-site"],
+    // Shown without retry/remove/promote buttons (retrying a parent job does nothing useful)
+    "readOnly": ["auto-update", "user-bulk"],
+    // Names shown in the sidebar; a queue missing here shows its own name
+    "displayNames": {
+      "auto-update": "Auto updates & refetches",
+      "auto-update-trigger": "Auto-update schedule",
+      "user-bulk": "User adds",
+      "asura-site": "Site: Asura",
+      "comix-site": "Site: Comix",
+      "Mangadex-site": "Site: MangaDex",
+      "MangaDotNet-site": "Site: MangaDot",
+      "Mangafire-site": "Site: MangaFire",
+      "Manganato-site": "Site: MangaNato"
+    }
+  },
+
+  // The "Jobs by run time" and "Search by manga ID" pages read at most this many of the newest
+  // jobs per queue and state
+  "pages": { "maxJobsPerQueue": 500 }
+}

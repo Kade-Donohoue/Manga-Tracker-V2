@@ -1,9 +1,14 @@
+import ErrorState from '../../components/ErrorState';
 import { useQuery } from '@tanstack/react-query';
 import { fetchPath } from '../../vars';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import Grid from '@mui/material/Grid';
-import { StatCard } from '../../components/statcard';
+import { StatCard, StatGrid, UserStatCards } from '../../components/statcard';
+import MenuBookIcon from '@mui/icons-material/MenuBookOutlined';
+import LibraryBooksIcon from '@mui/icons-material/LibraryBooksOutlined';
+import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
+import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
+import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutlined';
 
 type StatsResponse = {
   userStats: {
@@ -39,7 +44,7 @@ async function fetchUserMangaStats(): Promise<StatsResponse> {
 }
 
 export default function Stats() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['userManga', 'stats'],
     queryFn: fetchUserMangaStats,
     placeholderData: {
@@ -67,38 +72,63 @@ export default function Stats() {
     staleTime: 5 * 60 * 1000,
   });
 
-  if (isError || !data) return <div className="statistics-container">Failed to load stats.</div>;
+  if (isError || !data)
+    return <ErrorState message="Couldn't load your stats." onRetry={() => refetch()} />;
 
   const { userStats, globalStats } = data;
 
   return (
-    <Box sx={{ p: 2 }}>
-      <Typography variant="h6" gutterBottom>
-        Your Statistics
-      </Typography>
-      <Grid container spacing={2} sx={{ justifyContent: 'flex-start' }}>
-        <StatCard label="Chapters Read" value={userStats.readChapters} />
-        <StatCard label="Chapters Unread" value={userStats.chaptersUnread} />
-        <StatCard label="Tracked Manga" value={userStats.readManga} />
-        <StatCard label="Unread Manga" value={userStats.unreadManga} />
-        <StatCard label="Chapters Read (Month)" value={userStats.readThisMonth} />
-        <StatCard
-          label="Average Daily Chapters"
-          value={userStats.averagePerDay}
-          compareValue={userStats.priorAveragePerDay}
-        />
-      </Grid>
+    <Box
+      sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1200, display: 'flex', flexDirection: 'column', gap: 3 }}
+    >
+      <section>
+        <SectionTitle title="You" subtitle="Your reading across all tracked manga" />
+        <UserStatCards stats={userStats} />
+      </section>
 
-      <Typography variant="h6" sx={{ mt: 3 }} gutterBottom>
-        Global Statistics
+      <section>
+        <SectionTitle title="Everyone" subtitle="Totals across all Manga Tracker users" />
+        <StatGrid>
+          <StatCard
+            icon={<LibraryBooksIcon />}
+            label="Tracked manga"
+            value={globalStats.mangaCount}
+          />
+          <StatCard
+            icon={<MenuBookIcon />}
+            label="Tracked chapters"
+            value={globalStats.trackedChapters}
+          />
+          <StatCard
+            icon={<AddCircleOutlineIcon />}
+            label="New manga (month)"
+            value={globalStats.newManga}
+          />
+          <StatCard
+            icon={<NewReleasesIcon />}
+            label="New chapters (month)"
+            value={globalStats.newChapters}
+          />
+          <StatCard
+            icon={<CalendarMonthIcon />}
+            label="Read this month"
+            value={globalStats.readThisMonth}
+          />
+        </StatGrid>
+      </section>
+    </Box>
+  );
+}
+
+function SectionTitle({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <Box sx={{ mb: 1.5 }}>
+      <Typography variant="h6" component="h2" sx={{ lineHeight: 1.3 }}>
+        {title}
       </Typography>
-      <Grid container spacing={2} sx={{ justifyContent: 'flex-start' }}>
-        <StatCard label="Tracked Manga" value={globalStats.mangaCount} />
-        <StatCard label="Tracked Chapters" value={globalStats.trackedChapters} />
-        <StatCard label="New Manga (Month)" value={globalStats.newManga} />
-        <StatCard label="New Chapters (Month)" value={globalStats.newChapters} />
-        <StatCard label="Chapters Read (Month)" value={globalStats.readThisMonth} />
-      </Grid>
+      <Typography variant="body2" color="text.secondary">
+        {subtitle}
+      </Typography>
     </Box>
   );
 }

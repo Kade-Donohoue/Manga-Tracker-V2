@@ -1,0 +1,16 @@
+{
+  "name": "board",
+  "private": true,
+  "description": "Optional Bull Board dashboard for Kumo's job queues",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@bull-board/api": "9.13.2",
+    "@bull-board/express": "9.13.2",
+    "bullmq": "^6.7.6",
+    "express": "^5.2.1",
+    "ioredis": "^6.1.0"
+  }
+}

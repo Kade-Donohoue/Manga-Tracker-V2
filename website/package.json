@@ -2,13 +2,26 @@
   "name": "manga-activity",
   "description": "Discord Activity for the manga tracking. This is also where the Database is managed. ",
   "private": true,
-  "version": "v4.6.0",
+  "version": "v4.7.0",
   "author": "",
   "license": "ISC",
   "scripts": {
-    "dev": "pnpm run --filter \"./packages/**\" --parallel dev",
-    "staging": "pnpm run --filter \"./packages/**\" --parallel staging",
-    "tunnel": "cloudflared tunnel run devManga"
+    "dev": "pnpm run --filter ./packages/client --filter ./packages/server --parallel dev",
+    "staging": "pnpm run --filter ./packages/client --filter ./packages/server --parallel staging",
+    "tunnel": "cloudflared tunnel run devManga",
+    "build": "pnpm -C packages/client run build",
+    "typecheck": "pnpm -C packages/client run typecheck && pnpm -C packages/server run typecheck",
+    "deploy": "pnpm run deploy:server && pnpm run deploy:client",
+    "deploy:server": "pnpm -C packages/server run deploy",
+    "deploy:client": "pnpm -C packages/client run deploy",
+    "logs": "pnpm -C packages/server run logs",
+    "logs:prod": "pnpm -C packages/server run logs:prod",
+    "db:generate": "pnpm -C packages/server run db:generate",
+    "db:status": "pnpm -C packages/server run db:status",
+    "db:status:prod": "pnpm -C packages/server run db:status:prod",
+    "db:migrate": "pnpm -C packages/server run db:migrate",
+    "db:migrate:prod": "pnpm -C packages/server run db:migrate:prod",
+    "db:studio": "pnpm -C packages/server run db:studio"
   },
   "engines": {
     "node": ">=16.0.0"

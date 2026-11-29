@@ -7,7 +7,7 @@ import OutgoingFriendsPanel from './OutgoingFriendsPanel';
 import { useQuery } from '@tanstack/react-query';
 import { fetchPath } from '../../../vars';
 
-import Badge from '@mui/material/Badge';
+import Chip from '@mui/material/Chip';
 import ArchiveIcon from '@mui/icons-material/Archive';
 import UnarchiveIcon from '@mui/icons-material/Unarchive';
 import GroupIcon from '@mui/icons-material/Group';
@@ -25,7 +25,9 @@ function TabPanel({
   children: React.ReactNode;
 }) {
   return (
-    <div hidden={value !== index}>{value === index && <Box sx={{ p: 2 }}>{children}</Box>}</div>
+    <div hidden={value !== index}>
+      {value === index && <Box sx={{ p: { xs: 2, sm: 3 } }}>{children}</Box>}
+    </div>
   );
 }
 
@@ -64,46 +66,49 @@ export default function friends() {
   };
 
   // if (isLoading || isError) return (<div/>)
+  const tabs = [
+    { label: 'Friends', icon: <GroupIcon fontSize="small" />, count: 0 },
+    {
+      label: 'Incoming',
+      icon: <ArchiveIcon fontSize="small" />,
+      count: data?.data.incomingCount ?? 0,
+    },
+    {
+      label: 'Outgoing',
+      icon: <UnarchiveIcon fontSize="small" />,
+      count: data?.data.outgoingCount ?? 0,
+    },
+  ];
+
   return (
     <Box>
       <Tabs
         value={value}
         onChange={handleChange}
-        centered
         variant="fullWidth"
-        slotProps={{
-          indicator: {
-            sx: {
-              display: 'none',
-            },
-          },
-        }}
+        sx={{ borderBottom: 1, borderColor: 'divider', px: { sm: 3 }, maxWidth: { sm: 560 } }}
       >
-        <Tab
-          icon={
-            <Badge badgeContent={0} color="primary">
-              {/*data?.data.friendCount*/}
-              <GroupIcon />
-            </Badge>
-          }
-          label="Friends"
-        />
-        <Tab
-          icon={
-            <Badge badgeContent={data?.data.incomingCount} color="primary">
-              <ArchiveIcon />
-            </Badge>
-          }
-          label="Incomming"
-        />
-        <Tab
-          icon={
-            <Badge badgeContent={data?.data.outgoingCount} color="primary">
-              <UnarchiveIcon />
-            </Badge>
-          }
-          label="Outgoing"
-        />
+        {tabs.map((t) => (
+          <Tab
+            key={t.label}
+            iconPosition="start"
+            icon={t.icon}
+            sx={{ minHeight: 52 }}
+            label={
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                {t.label}
+                {t.count > 0 && (
+                  <Chip
+                    label={t.count}
+                    size="small"
+                    color="primary"
+                    sx={{ height: 20, fontSize: '0.7rem' }}
+                  />
+                )}
+              </Box>
+            }
+          />
+        ))}
       </Tabs>
 
       <TabPanel value={value} index={0}>

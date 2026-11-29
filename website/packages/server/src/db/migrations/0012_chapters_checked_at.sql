@@ -1,0 +1,1 @@
+ALTER TABLE `mangaData` ADD `chaptersCheckedAt` text;

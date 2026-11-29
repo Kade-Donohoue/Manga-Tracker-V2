@@ -85,6 +85,13 @@ notifRouter.post('/send/:id', async (c) => {
   });
 
   const res = await fetch(subscription.endpoint, payload as RequestInit);
+  if (res.status !== 201) {
+    c.var.log.warn('Push service rejected a notification', {
+      subscriptionId: subscription.id,
+      pushHost: new URL(subscription.endpoint).host,
+      pushStatus: res.status,
+    });
+  }
 
   if (res.status === 404 || res.status === 410) {
     await db.delete(subscriptions).where(eq(subscriptions.id, subscription.id));
@@ -124,10 +131,13 @@ notifRouter.post('/send-user', async (c) => {
         const res = await fetch(sub.endpoint, payload as RequestInit);
 
         if (res.status !== 201) {
-          console.log(res.url);
-          const body = await res.json();
-
-          console.log(body);
+          const body = await res.text().catch(() => '');
+          c.var.log.warn('Push service rejected a notification', {
+            subscriptionId: sub.id,
+            pushHost: new URL(sub.endpoint).host,
+            pushStatus: res.status,
+            pushBody: body.slice(0, 300),
+          });
         }
 
         if (res.status === 404 || res.status === 410) {
@@ -136,6 +146,7 @@ notifRouter.post('/send-user', async (c) => {
 
         return { id: sub.id, status: res.status };
       } catch (err) {
+        c.var.log.error('Sending a push notification failed', err, { subscriptionId: sub.id });
         return { id: sub.id, status: 500 };
       }
     })
