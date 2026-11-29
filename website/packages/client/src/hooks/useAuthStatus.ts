@@ -38,6 +38,11 @@ export const authClient = createAuthClient({
   plugins: [adminClient()],
 });
 
+/** Pages that work signed out; finding no session there is expected, not a reason to leave */
+const PUBLIC_PATHS = ['/home', '/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/tos', '/privacy-policy', '/cookies-policy'];
+const onPublicPage = () =>
+  window.location.pathname === '/' || PUBLIC_PATHS.some((p) => window.location.pathname.startsWith(p));
+
 export const useAuthStatus = (): UseAuthStatusInterface => {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -54,17 +59,16 @@ export const useAuthStatus = (): UseAuthStatusInterface => {
         setIsLoggedIn(false);
         setUser(null);
         setSession(null);
-        navigate('/home');
+        if (!onPublicPage()) navigate('/home');
       } else {
         setIsLoggedIn(true);
-        console.log(data.user);
         setUser(data.user);
         setSession(data.session);
       }
     } catch (err) {
       setIsLoggedIn(false);
       setUser(null);
-      navigate('/home');
+      if (!onPublicPage()) navigate('/home');
     } finally {
       setIsLoading(false);
     }

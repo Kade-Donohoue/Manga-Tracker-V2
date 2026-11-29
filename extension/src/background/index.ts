@@ -2,6 +2,7 @@ import { logger } from '../shared/logger';
 import type { Message } from '../shared/messaging';
 import { authClient } from '../auth/auth-client';
 import { updateOp } from '../shared/pendingOps';
+import { notifySite } from '../shared/siteBridge';
 
 const BACKEND_URL = process.env.PLASMO_PUBLIC_BACKEND_URL ?? 'https://manga.kdonohoue.com';
 
@@ -57,7 +58,6 @@ async function checkAddStatus(batchId: string, fetchIds: string[]) {
   return sendPost('/api/data/add/checkStatus', { batchId, fetchIds });
 }
 
-
 chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
   const handle = async () => {
     try {
@@ -91,6 +91,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         }
 
         if (opId) await updateOp(opId, { status: 'saved', finishedAt: Date.now() });
+        await notifySite('manga');
         sendResponse({ success: true, message: response.data?.message });
         return;
       }
@@ -140,7 +141,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         const fetchIds: string[] = Array.isArray(addResponse.data?.enqueued)
           ? addResponse.data.enqueued.map((item: any) => item.fetchId)
           : [];
-        // The puppeteer server reports refused URLs as `rejected` (with a reason)
+        // Kumo reports refused URLs as `rejected` (with a reason)
         const rejected: { url: string; reason: string }[] = addResponse.data?.rejected ?? [];
 
         if (!batchId || batchId === '-1' || fetchIds.length === 0) {
@@ -167,7 +168,10 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
           });
           return;
         }
-        sendResponse({ ok: true, status: result.data?.status ?? [] });
+        const statuses: { status?: string }[] = result.data?.status ?? [];
+        // The manga is in the library now; open site tabs can show it
+        if (statuses.some((s) => s.status === 'Success')) await notifySite('manga');
+        sendResponse({ ok: true, status: statuses });
         return;
       }
     } catch (error) {

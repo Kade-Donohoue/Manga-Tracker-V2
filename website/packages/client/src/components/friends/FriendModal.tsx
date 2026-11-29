@@ -37,7 +37,7 @@ type friendManga = {
   mangaId: string;
   urlBase: string;
   slugList: string[];
-  chapterTextList: string;
+  chapterTextList: string[];
 };
 type friendData = {
   recomendations: {
@@ -80,7 +80,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
     isLoading,
     isError,
   } = useQuery<friendData, Error>({
-    queryKey: [friend ? friend?.userID : null, 'friends'],
+    queryKey: ['friend', friend ? friend.userID : null],
     queryFn: () => fetchFriendsData(friend ? friend?.userID : ''),
     meta: {
       errorMessage: 'Failed to gets friends Data!',
@@ -112,7 +112,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
       });
 
       if (reply.ok) {
-        queryClient.invalidateQueries({ queryKey: [friendId] });
+        queryClient.invalidateQueries({ queryKey: ['friend', friendId] });
 
         const replyBody: { message: string } = await reply.json();
 
@@ -170,7 +170,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
       maxWidth="md"
       title={
         <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <FriendAvatar name={friend?.userName ?? ''} src={friend?.imageURl} size={40} />
+          <FriendAvatar name={friend?.userName ?? ''} src={friend?.imageURL} size={40} />
           <Box component="span" sx={{ minWidth: 0 }}>
             <Box component="span" sx={{ display: 'block' }}>
               {friend?.userName}
@@ -226,7 +226,7 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
                     <RecCard
                       key={manga.mangaId}
                       manga={manga}
-                      subtitle={`${manga.chapterTextList.split(',').length} chapters`}
+                      subtitle={`${manga.chapterTextList.length} chapters`}
                       onOpen={() => openManga(manga)}
                       onMenu={(e) => handleMenuOpenRec(e, manga)}
                       primaryAction={

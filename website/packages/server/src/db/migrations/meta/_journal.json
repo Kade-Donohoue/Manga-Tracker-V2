@@ -78,6 +78,34 @@
       "when": 1795319893210,
       "tag": "0010_moaning_joystick",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795651559473,
+      "tag": "0011_chapter_and_cover_hashes",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795653817496,
+      "tag": "0012_chapters_checked_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795922178733,
+      "tag": "0013_user_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795968017754,
+      "tag": "0014_apikey_optional_fields",
+      "breakpoints": true
     }
   ]
 }

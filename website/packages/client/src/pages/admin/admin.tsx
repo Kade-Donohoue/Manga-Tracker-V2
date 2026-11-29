@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router';
 import MangaCorrection from './MangaCorrection';
 import UserRequests from './UserRequests';
 import DataHealth from './DataHealth';
+import AutoUpdates from './AutoUpdates';
 
 
 export default function AdminTools() {
@@ -175,6 +176,11 @@ export default function AdminTools() {
               </Button>
             </CardActions>
           </Card>
+        </Grid>
+
+        {/* Auto updates */}
+        <Grid size={{ xs: 12 }}>
+          <AutoUpdates />
         </Grid>
 
         {/* User Requests */}

@@ -55,9 +55,14 @@ export const getUserIdSchema = z.object({
   userName: z.string().min(1),
 });
 
-export const updateRecomendedStatusSchema = z.object({
+export const updateFriendStatusSchema = z.object({
   requestId: z.number(),
   newStatus: z.enum(['pending', 'accepted', 'declined']),
+});
+
+export const updateRecomendedStatusSchema = z.object({
+  requestId: z.number(),
+  newStatus: z.enum(['pending', 'accepted', 'declined', 'ignored', 'canceled']),
 });
 
 export const friendBasicSchema = z.object({
@@ -106,7 +111,7 @@ export const addStatusSchema = z.object({
 export const addRecomendedSchema = z.object({
   mangaId: z.uuid(),
   index: z.number(),
-  currentChap: z.number(),
+  currentChap: z.union([z.string(), z.number()]),
   userCat: z.string(),
 });
 
@@ -122,7 +127,10 @@ const newMangaData = z.object({
   mangaName: z.string().min(1),
   urlBase: z.string(),
   slugList: z.string(),
-  chapterTextList: z.string().transform((val) => val.replace(/-/g, '.')),
+  /** saveManga turns '-' into '.' (and then drops chapterHash, which no longer matches). */
+  chapterTextList: z.string(),
+  /** Hash of slugList + chapterTextList from the scraping server (see mangaData.chapterHash). */
+  chapterHash: z.string().max(64).optional(),
   currentIndex: z.coerce.number(),
   specialFetchData: z.any().nullable(),
   sourceId: z.string().min(1),
@@ -144,16 +152,53 @@ export const saveImageSchema = z.object({
   img: z.any(),
   index: z.number(),
   mangaId: z.uuid(),
+  /** Perceptual hash of the image, so later checks can tell a changed cover from the same one */
+  hash: z.string().max(64).optional(),
 });
+
+/**
+ * How an update's chapter list relates to the stored one. The scraping server works this out by
+ * comparing hashes, so the stored list never has to be downloaded:
+ * - unchanged: same list; nothing sent.
+ * - append: the stored list followed by new chapters; only the new ones are sent. Applied only
+ *   while the stored hash is still `baseHash`.
+ * - full: anything else (reorders, removed chapters, re-ids, refetches); the whole list is sent.
+ */
+export const chapterUpdate = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('unchanged') }),
+  z.object({
+    mode: z.literal('append'),
+    baseHash: z.string().min(1).max(64),
+    hash: z.string().min(1).max(64),
+    slugs: z.string().min(1),
+    texts: z.string(),
+  }),
+  z.object({
+    mode: z.literal('full'),
+    /** null when the sender doesn't hash (older scraping servers) */
+    hash: z.string().max(64).nullable(),
+    slugList: z.string(),
+    chapterTextList: z.string(),
+  }),
+]);
+
+export type ChapterUpdate = z.infer<typeof chapterUpdate>;
 
 export const updateData = z.array(
   z.object({
     mangaName: z.string().min(1),
     mangaId: z.uuid(),
     urlBase: z.string(),
-    slugList: z.string(),
-    chapterTextList: z.string(),
-    newChapterCount: z.coerce.number(),
+    chapters: chapterUpdate.optional(),
+    /** @deprecated Older scraping servers send the full lists here instead of `chapters`. */
+    slugList: z.string().optional(),
+    /** @deprecated See slugList. */
+    chapterTextList: z.string().optional(),
+    /**
+     * New chapters since the stored list. Optional for a 'full' update, where the server works it
+     * out from the stored list.
+     */
+    newChapterCount: z.coerce.number().optional(),
     currentIndex: z.coerce.string(),
     specialFetchData: z.any().nullable(),
     sourceId: z.string().min(1),
@@ -167,6 +212,8 @@ export const updateData = z.array(
     /** Every known title, main one first; empty or missing means "keep what's stored". */
     titles: z.array(z.string()).optional(),
     description: z.string().optional().default(''),
+    /** The site's cover was checked this run (sets coverCheckedAt). */
+    coverChecked: z.boolean().optional(),
   })
 );
 
@@ -174,6 +221,11 @@ export type UpdateData = z.infer<typeof updateData>[number];
 
 export const updateDataSchema = z.object({
   newData: updateData,
+  /**
+   * Manga whose chapter list the scraper confirmed current this run (sets chaptersCheckedAt),
+   * including ones not in newData because nothing changed.
+   */
+  chaptersChecked: z.array(z.uuid()).optional().default([]),
   updateStaticValues: z.boolean().optional().default(false),
 });
 
@@ -185,4 +237,14 @@ export const refetchMangaSchema = z.object({
 
 export const isTrackingMangaSchema = z.object({
   sourceId: z.string().min(1),
+});
+
+/** Admin: start an auto update now (Kumo's POST /autoUpdate; every option is optional) */
+export const startAutoUpdateSchema = z.object({
+  covers: z.boolean().optional(),
+  fullChapterLists: z.boolean().optional(),
+  resendChapters: z.boolean().optional(),
+  sendUnchanged: z.boolean().optional(),
+  updateSourceIds: z.boolean().optional(),
+  sites: z.array(z.string().min(1)).max(50).optional(),
 });

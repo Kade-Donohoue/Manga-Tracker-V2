@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router';
 import { ToastContainer } from 'react-toastify';
 import { QueryClientProvider } from '@tanstack/react-query';
 
@@ -34,6 +34,15 @@ import ForgotPasswordPage from './pages/auth/forgotPasswordPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 import { useAutoPush } from './hooks/useAutoPush';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
+import { useSyncPoll } from './hooks/useSyncPoll';
+import {
+  detectExtensionBrowser,
+  startExtensionBridge,
+  useExtension,
+  useExtensionUpdate,
+} from './hooks/useExtension';
+import ExtensionIcon from '@mui/icons-material/ExtensionOutlined';
+import { toast } from 'react-toastify';
 import TermsOfService from './pages/policies/tos';
 import PrivacyPolicy from './pages/policies/privacy';
 import CookiePolicy from './pages/policies/cookie';
@@ -98,10 +107,22 @@ export function RootedApp() {
   const { isLoading, session, user } = useAuthStatus();
 
   useServiceWorkerUpdate();
+  useSyncPoll(!isLoading && !!session);
+  useExtensionUpdateToast();
+  const extension = useExtension();
 
-  const visibleRoutes = routes.filter(
+  const visibleRoutes: ShellRoute[] = routes.filter(
     (r) => !r.role || (!isLoading && r.role === user?.role) || session?.impersonatedBy
   );
+  // Only for people who could install it and haven't; it's a link, not a route of its own
+  if (extension.status === 'missing' && detectExtensionBrowser()) {
+    visibleRoutes.push({
+      path: '/settings#extension',
+      name: 'Get the extension',
+      icon: ExtensionIcon,
+      section: 'secondary',
+    });
+  }
 
   return (
     <AppShell routes={visibleRoutes} user={user}>
@@ -114,6 +135,30 @@ export function RootedApp() {
     </AppShell>
   );
 }
+
+const UPDATE_TOAST_KEY = 'extensionUpdateToastShown';
+
+/** One toast per new extension version, pointing at Settings > Extension. */
+function useExtensionUpdateToast() {
+  const update = useExtensionUpdate();
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (!update) return;
+    try {
+      if (localStorage.getItem(UPDATE_TOAST_KEY) === update) return;
+      localStorage.setItem(UPDATE_TOAST_KEY, update);
+    } catch {
+      // Without storage this could repeat every load; skip it rather than nag
+      return;
+    }
+    toast.info(`Extension version ${update} is available. Click for details.`, {
+      onClick: () => navigate('/settings#extension'),
+    });
+  }, [update, navigate]);
+}
+
+startExtensionBridge();
 
 function ThemedToastContainer() {
   const theme = useTheme();

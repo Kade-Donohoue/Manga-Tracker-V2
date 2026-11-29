@@ -209,6 +209,7 @@ const MAX_VARIABLES = 95;
  */
 const MANGA_DATA_PARAMS = Object.keys(getTableColumns(schema.mangaData)).length;
 
+/** Size of the metadata upsert row in updateManga; chapter lists are written separately. */
 export function estimateRowSize(m: UpdateData): number {
   // Rough estimate of the SQL generated for this row.
   // Better to overestimate than underestimate.
@@ -216,8 +217,6 @@ export function estimateRowSize(m: UpdateData): number {
     400 + // SQL syntax / placeholders / overhead
     (m.mangaName?.length ?? 0) +
     (m.urlBase?.length ?? 0) +
-    (m.slugList?.length ?? 0) +
-    (m.chapterTextList?.length ?? 0) +
     (m.specialFetchData?.length ?? 0) +
     (m.description?.length ?? 0) +
     JSON.stringify(m.authors ?? m.author ?? '').length +
@@ -260,4 +259,15 @@ export function chunkByEstimatedSize<T>(items: T[], estimate: (item: T) => numbe
   }
 
   return chunks;
+}
+
+/** Parse a JSON request body, gunzipping it first if the sender compressed it. */
+export async function readJsonBody(body: ArrayBuffer): Promise<unknown> {
+  const bytes = new Uint8Array(body);
+  // Checked by magic bytes, not Content-Encoding, so a body Cloudflare already inflated still works
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(stream).text());
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
 }

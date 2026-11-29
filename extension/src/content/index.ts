@@ -301,10 +301,19 @@ async function locateChapter(
 
 const pollingOps = new Set<string>();
 const reportedOps = new Set<string>();
+/**
+ * Ops this page has seen finish. A storage read that started before an op finished can resolve
+ * after its "finished" change event (e.g. syncPendingOps on the next chapter while the save is
+ * still in flight); without this, that stale "working" copy would bring the spinner back until
+ * the op is removed.
+ */
+const finishedOps = new Set<string>();
 
 function noteOp(op: PendingOp | null, id?: string) {
-  if (op && !isFinal(op)) workingOps.set(op.id, op);
-  else workingOps.delete(op?.id ?? id ?? '');
+  const opId = op?.id ?? id ?? '';
+  if (op && isFinal(op)) finishedOps.add(opId);
+  if (op && !isFinal(op) && !finishedOps.has(opId)) workingOps.set(opId, op);
+  else workingOps.delete(opId);
   refreshTrackingIndicator();
 }
 
@@ -340,9 +349,10 @@ async function pollAddOp(op: PendingOp) {
 
 /** Tells the user how a finished op went, once. */
 async function reportOp(op: PendingOp) {
+  finishedOps.add(op.id);
+  workingOps.delete(op.id);
   if (op.shown || reportedOps.has(op.id)) return;
   reportedOps.add(op.id);
-  workingOps.delete(op.id);
   await updateOp(op.id, { shown: true });
   window.setTimeout(() => void removeOp(op.id), 30000);
 
@@ -398,6 +408,8 @@ async function syncPendingOps() {
   const now = Date.now();
   for (const op of await listOps()) {
     if (isFinal(op)) {
+      finishedOps.add(op.id);
+      workingOps.delete(op.id);
       const age = now - (op.finishedAt ?? op.startedAt);
       if (!op.shown && age < RESULT_FRESH_MS) void reportOp(op);
       else if (age >= RESULT_FRESH_MS) void removeOp(op.id);
@@ -408,6 +420,8 @@ async function syncPendingOps() {
       void removeOp(op.id);
       continue;
     }
+    // Finished while this read was in flight: the change event already handled it
+    if (finishedOps.has(op.id)) continue;
     workingOps.set(op.id, op);
     if (op.kind === 'add') void pollAddOp(op);
   }

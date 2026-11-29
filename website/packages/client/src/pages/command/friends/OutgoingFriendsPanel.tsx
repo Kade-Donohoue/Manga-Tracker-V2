@@ -69,7 +69,7 @@ export default function OutgoingFriendsPanel() {
               key={friend.friendId}
               userId={friend.userID}
               userName={friend.userName}
-              imgUrl={friend.imageURl}
+              imgUrl={friend.imageURL}
               sentAt={new Date(friend.sentAt.replace(' ', 'T') + 'Z')}
               requestId={friend.friendId}
             />

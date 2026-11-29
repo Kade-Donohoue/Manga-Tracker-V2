@@ -19,7 +19,7 @@ interface ChangeChapterModalProps {
     mangaId: string;
     urlBase: string;
     slugList: string[];
-    chapterTextList: string;
+    chapterTextList: string[];
   } | null;
   friendId: string;
 }
@@ -35,13 +35,16 @@ export default function AddTrackedManga({
   const [newChapter, setChapter] = React.useState<dropdownOption | null>(null);
 
   const { data: catOptions, isLoading: isLoadingCats, isError } = useUserCategories();
-  const [selectedCat, setSelectedCat] = useState<dropdownOption | null>(
-    catOptions ? catOptions[0] : null
-  );
+  const [selectedCat, setSelectedCat] = useState<dropdownOption | null>(null);
+
+  // Categories load async, so pick the first one once they arrive
+  React.useEffect(() => {
+    if (!selectedCat && catOptions?.length) setSelectedCat(catOptions[0]);
+  }, [catOptions, selectedCat]);
 
   React.useEffect(() => {
     if (manga) {
-      const latest = manga.chapterTextList.at(-1); // last item before reversal = latest chapter
+      const latest = manga.chapterTextList.at(-1); // list is oldest-first, so last = latest
       if (latest) {
         setChapter({ value: latest, label: latest });
       }
@@ -49,21 +52,24 @@ export default function AddTrackedManga({
   }, [manga]);
 
   const addExistingManga = async () => {
-    const notif = toast.loading('Changing Chapter!');
+    const notif = toast.loading('Adding Manga!');
 
     if (!newChapter) {
       return finishToast(notif, 'error', 'No Chapter Selected!');
     }
 
     if (!manga) return;
+    if (!selectedCat) {
+      return finishToast(notif, 'error', 'No Category Selected!');
+    }
 
     const index = manga.chapterTextList.indexOf(newChapter.label);
-    if (index === undefined || index === -1) {
+    if (index === -1) {
       return finishToast(notif, 'error', 'Internal Error Adding Manga!');
     }
 
     try {
-      const reply = await fetch(`${fetchPath}/api/data/add/existingManga`, {
+      const reply = await fetch(`${fetchPath}/api/data/add/recomended`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -72,13 +78,13 @@ export default function AddTrackedManga({
           mangaId: manga.mangaId,
           index: index,
           currentChap: manga.chapterTextList[index],
-          userCat: selectedCat?.value,
+          userCat: selectedCat.value,
         }),
       });
 
       if (reply.ok) {
         queryClient.invalidateQueries({ queryKey: ['userManga'] });
-        queryClient.invalidateQueries({ queryKey: [friendId] });
+        queryClient.invalidateQueries({ queryKey: ['friend', friendId] });
 
         const replyBody: { message: string } = await reply.json();
 
@@ -95,9 +101,9 @@ export default function AddTrackedManga({
 
   const chapterOptions = React.useMemo(
     () =>
-      (manga?.chapterTextList ?? '')
-        .split(',')
+      (manga?.chapterTextList ?? [])
         .filter(Boolean)
+        .slice()
         .reverse()
         .map((text) => ({ value: text, label: text })),
     [manga?.chapterTextList]

@@ -13,6 +13,7 @@ import SkeletonCard from '../../components/viewTracked/skeletonCard';
 import ModalManager from '../../components/viewTracked/modalManager';
 import MangaControls, { sortOptions } from '../../components/viewTracked/mangaControls';
 import SeriesCard from '../../components/viewTracked/SeriesCard';
+import NextRefresh from '../../components/viewTracked/NextRefresh';
 import MangaContextMenu from '../../components/viewTracked/MangaContextMenu';
 import { useUserCategories } from '../../hooks/useUserCategories';
 
@@ -43,6 +44,7 @@ import MoveUpIcon from '@mui/icons-material/MoveUp';
 import SelectAllIcon from '@mui/icons-material/SelectAll';
 import SendIcon from '@mui/icons-material/SendOutlined';
 import { useUISetting } from '../../hooks/useUiSetting';
+import GettingStartedCard from '../../components/extension/GettingStartedCard';
 import { BOTTOM_NAV_HEIGHT } from '../../theme';
 
 export default function Tracked() {
@@ -330,6 +332,16 @@ export default function Tracked() {
       {controls}
 
       <Box ref={containerRef} sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        {!selectionMode && (
+          <Box sx={{ px: gridSx.p, pt: gridSx.p, '&:empty': { display: 'none' } }}>
+            <GettingStartedCard mangaCount={mangaInfo.size} />
+          </Box>
+        )}
+        {!selectionMode && !libraryEmpty && (
+          <Box sx={{ px: gridSx.p, pt: 1, mb: -1, display: 'flex', justifyContent: 'flex-end' }}>
+            <NextRefresh />
+          </Box>
+        )}
         {libraryEmpty ? (
           <EmptyState
             title="Your library is empty"

@@ -1,0 +1,25 @@
+{
+  "name": "kumo",
+  "private": true,
+  "description": "Kumo: scrapes manga sites for Tomari (chapter lists, covers, auto updates)",
+  "main": "dist/app.js",
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "start": "pnpm run build && node dist/app.js",
+    "start:dev": "cp config.dev.jsonc config.jsonc && pnpm run start",
+    "start:prod": "cp config.prod.jsonc config.jsonc && pnpm run start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "bullmq": "^6.3.4",
+    "fastify": "^5.8.4",
+    "ioredis": "^6.0.0",
+    "patchright": "^1.62.2",
+    "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^7.0.2"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

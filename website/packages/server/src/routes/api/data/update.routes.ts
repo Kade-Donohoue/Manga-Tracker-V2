@@ -10,6 +10,7 @@ import {
   userStats,
 } from '@/db/schema';
 import { createRouter } from '@/lib/create-app';
+import { bumpSync } from '@/lib/sync';
 import { requireAuth } from '@/middlewares/require-auth';
 import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
@@ -48,9 +49,10 @@ updateRouter.post(
         );
       }
 
+      await bumpSync(db, [currentUser.id], ['categories', 'manga'], c.var.log);
       return c.json({ message: 'Success' });
     } catch (err) {
-      console.warn('Error updating user categories:', err);
+      c.var.log.error('Updating user categories failed', err);
       return c.json({ message: 'Failed to update categories', error: String(err) }, 500);
     }
   }
@@ -102,6 +104,7 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
     .insert(userStats)
     .values({ userID: currentUser.id, type: 'chapsRead', mangaId: mangaId, value: chaptersRead });
 
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });
 });
 
@@ -115,6 +118,7 @@ updateRouter.post('userCover', zValidator('json', updateMangaIndexSchema), async
     .set({ userCoverIndex: newIndex })
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
 
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });
 });
 
@@ -128,6 +132,7 @@ updateRouter.post('userTitle', zValidator('json', updateMangaTitleSchema), async
     .set({ userTitle: newTitle })
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
 
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });
 });
 
@@ -143,6 +148,7 @@ updateRouter.post('changeMangaCat', zValidator('json', updateMangaCategorySchema
     .set({ userCat: newCat })
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
 
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });
 });
 
@@ -156,6 +162,7 @@ updateRouter.post('updateInteractTime', zValidator('json', updateMangaTimeSchema
     .set({ interactTime: newTime })
     .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
 
+  // No bumpSync: this runs on every detail-view close, and only changes "recent" sort order
   return c.json({ message: 'Success' });
 });
 

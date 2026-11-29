@@ -9,7 +9,8 @@
   },
   "private": true,
   "scripts": {
-    "test": "$npm_execpath run tsc",
+    "test": "tsc",
+    "typecheck": "tsc",
     "dev": "vite --mode dev --host",
     "dev-proxy": "vite --mode dev-proxy",
     "staging": "vite --mode staging",
@@ -17,6 +18,7 @@
     "build": "tsc && vite build",
     "build-staging": "tsc && vite build --mode staging",
     "preview": "vite preview",
+    "deploy": "pnpm run build && wrangler pages deploy dist",
     "tsc": "tsc"
   },
   "dependencies": {

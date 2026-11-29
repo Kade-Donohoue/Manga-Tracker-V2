@@ -52,7 +52,6 @@ export default function SeriesCard({
     );
   };
 
-
   const handleAuxClick = (event: React.MouseEvent, mangaId: string) => {
     if (!data) return;
     if (event.button === 1) {
@@ -64,8 +63,12 @@ export default function SeriesCard({
     }
   };
 
-  const { current: currentChapter, latest: totalChapters, unread, percent: progress } =
-    readingProgress(data);
+  const {
+    current: currentChapter,
+    latest: totalChapters,
+    unread,
+    percent: progress,
+  } = readingProgress(data);
 
   const coverIndex =
     data.userCoverIndex != null && data.userCoverIndex >= 0
@@ -151,7 +154,9 @@ export default function SeriesCard({
                 position: 'absolute',
                 top: 8,
                 left: 8,
-                maxWidth: 'calc(100% - 52px)',
+                // leave room for the friend avatars / selection check in the top-right
+                maxWidth:
+                  friends.length > 0 && !selectionMode ? 'calc(100% - 84px)' : 'calc(100% - 52px)',
                 height: 22,
                 fontSize: '0.7rem',
                 fontWeight: 600,
@@ -170,6 +175,37 @@ export default function SeriesCard({
                 '& .MuiChip-label': { pl: 0.75 },
               }}
             />
+          )}
+
+          {friends.length > 0 && !selectionMode && (
+            <AvatarGroup
+              max={4}
+              sx={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                '& .MuiAvatar-root': {
+                  width: 22,
+                  height: 22,
+                  fontSize: '0.6rem',
+                  // same tint as the category chip so the avatars read as UI, not part of the cover
+                  border: '2px solid rgba(0,0,0,0.6)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+                },
+              }}
+            >
+              {friends.map((friend) => (
+                <Tooltip key={friend.userID} title={friend.userName}>
+                  <Avatar
+                    alt={friend.userName}
+                    src={
+                      friend.avatarUrl ??
+                      `https://api.dicebear.com/7.x/thumbs/svg?seed=${friend.userID}`
+                    }
+                  />
+                </Tooltip>
+              ))}
+            </AvatarGroup>
           )}
 
           {selectionMode && (
@@ -242,7 +278,7 @@ export default function SeriesCard({
           </Box>
         </Box>
 
-        {/* Title + friends */}
+        {/* Title */}
         <CardContent sx={{ p: 1.25, '&:last-child': { pb: 1.25 }, flex: 1 }}>
           <Typography
             variant="body2"
@@ -260,29 +296,6 @@ export default function SeriesCard({
           >
             {title}
           </Typography>
-
-          {friends.length > 0 && (
-            <AvatarGroup
-              max={4}
-              sx={{
-                justifyContent: 'flex-end',
-                mt: 0.75,
-                '& .MuiAvatar-root': { width: 20, height: 20, fontSize: '0.6rem' },
-              }}
-            >
-              {friends.map((friend) => (
-                <Tooltip key={friend.userID} title={friend.userName}>
-                  <Avatar
-                    alt={friend.userName}
-                    src={
-                      friend.avatarUrl ??
-                      `https://api.dicebear.com/7.x/thumbs/svg?seed=${friend.userID}`
-                    }
-                  />
-                </Tooltip>
-              ))}
-            </AvatarGroup>
-          )}
         </CardContent>
       </CardActionArea>
     </Card>

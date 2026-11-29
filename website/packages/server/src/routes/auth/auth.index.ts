@@ -16,6 +16,7 @@ apiRouter.post('/create', async (c) => {
   const apiKey = await auth.api.createApiKey({
     body,
   });
+  c.var.log.keep('apiKeyCreated').set({ apiKeyId: (apiKey as { id?: string })?.id, apiKeyName: body?.name });
 
   return c.json(apiKey);
 });
@@ -27,7 +28,6 @@ apiRouter.post('*', async (c) => {
 router.route('/api-key', apiRouter);
 
 router.all('*', (c) => {
-  console.log(c.req.path);
   const auth = createAuth(c.env);
   return auth.handler(c.req.raw);
 });

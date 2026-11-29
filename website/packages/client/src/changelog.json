@@ -1,5 +1,12 @@
 [
   {
+    "version": "v4.7.0",
+    "date": "2026-29-11",
+    "features": ["A notice when you get a new friend request.", "Settings > Extension shows whether the browser extension is connected, signed in and up to date.", "A Getting Started checklist at the top of the library for new accounts.", "One-click extension install for Chrome, Edge, Brave and Firefox.", "The library shows when new chapters will next be checked for, and how far along a check is while it runs.", "Admin: start a chapter check from the admin panel, optionally also refreshing covers and descriptions, re-checking whole chapter lists, or limited to certain sites, with a countdown to the next scheduled check."],
+    "fixes": ["MangaFire: adding manga from its new chapter links works again, and the extension saves your progress there again.", "Opening the sign-in, sign-up or forgot-password page from a link no longer sends you to the home page.", "Reading stats, recommendations and who's reading a manga are now only shown to friends.", "Admin: refetching from an unsupported link says why instead of showing a server error."],
+    "improvements": ["Your library, categories and friends now update on their own when they change somewhere else: the extension saving your chapter, another tab or device, a friend, or new chapters being found.", "Chapter checks now run on the hour (every 2 hours by default) and never overlap.", "A site that stops responding no longer holds up checks for that site, and failed checks retry after a short wait."]
+  },
+  {
     "version": "v4.6.0",
     "date": "2026-15-11",
     "features": ["Extension: choose which finished chapters update your progress (any chapter, only later chapters, or only the next chapter).", "Extension: the tracker indicator shows a spinner while a manga is being added or your progress is saving, even after you move on to the next chapter.", "Extension: \"Not now\" and \"Don't ask again\" options when asked to track a manga."],

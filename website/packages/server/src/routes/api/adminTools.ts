@@ -13,6 +13,8 @@ import {
 } from '@/db/schema';
 import type { Environment } from '@/env';
 import type { AppBindings } from '@/lib/types';
+import { getLog } from '@/lib/logger';
+import { kumoFetch } from '@/lib/kumo';
 import { parseList, remapReadIndex, statChapterCeiling } from '@/mangaMetadata';
 import { chunkArray } from '@/utils';
 
@@ -40,7 +42,11 @@ export async function startRefetch(
       mangaName: mangaData.mangaName,
       urlBase: mangaData.urlBase,
       slugList: mangaData.slugList,
+      chapterHash: mangaData.chapterHash,
       specialFetchData: mangaData.specialFetchData,
+      // "index:hash" pairs: a refetched cover that's new is kept as a new index (see getAllManga)
+      coverHashes: sql<string | null>`(SELECT GROUP_CONCAT(${coverImages.coverIndex} || ':' || COALESCE(${coverImages.hash}, ''))
+        FROM ${coverImages} WHERE ${coverImages.mangaId} = ${mangaData.mangaId})`,
     })
     .from(mangaData)
     .where(eq(mangaData.mangaId, mangaId))
@@ -63,31 +69,41 @@ export async function startRefetch(
 
   let resp: Response;
   try {
-    resp = await fetch(`${env.PUPPETEER_SERVER}/refetchManga`, {
+    resp = await kumoFetch(env, '/refetchManga', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        pass: env.SERVER_PASSWORD,
         mangaId,
         url: target,
         mangaName: manga.mangaName,
-        oldSlugList: manga.slugList,
+        // A refetch always sends the full list; the count is only for the new-chapter stat
+        oldChapterCount: manga.slugList ? manga.slugList.split(',').length : 0,
+        oldChapterHash: manga.chapterHash,
+        coverHashes: manga.coverHashes,
         specialFetchData: manga.specialFetchData,
       }),
     });
   } catch (err) {
-    console.error('startRefetch: scraping server unreachable', err);
+    getLog().error('Scraping server unreachable (refetch)', err, { mangaId });
     return { ok: false, status: 502, message: 'The scraping server is unreachable' };
   }
 
   const body: any = await resp.json().catch(() => ({}));
   if (!resp.ok) {
+    getLog().warn('Scraping server rejected the refetch', {
+      mangaId,
+      scraperStatus: resp.status,
+      scraperMessage: body?.message,
+    });
     return {
       ok: false,
-      status: 502,
+      // Kumo refusing the request (e.g. 400: no supported site matches the URL) is the caller's
+      // problem, so pass it on; anything else is the scraping server failing
+      status: resp.status === 400 ? 400 : 502,
       message: body?.message || `Scraping server error ${resp.status}`,
     };
   }
+  getLog().keep('refetchStarted').set({ mangaId, refetchJobId: body.jobId, site: body.site });
   return { ok: true, jobId: body.jobId, site: body.site, url: target };
 }
 
@@ -99,9 +115,7 @@ export type RefetchStatus = {
 };
 
 export async function getRefetchStatus(env: Environment, jobId: string): Promise<RefetchStatus> {
-  const resp = await fetch(
-    `${env.PUPPETEER_SERVER}/refetchStatus?jobId=${encodeURIComponent(jobId)}&pass=${encodeURIComponent(env.SERVER_PASSWORD)}`
-  );
+  const resp = await kumoFetch(env, `/refetchStatus?jobId=${encodeURIComponent(jobId)}`);
   const body: any = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(body?.message || `Scraping server error ${resp.status}`);
   return body;
@@ -196,6 +210,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
 
   /** Do what the request asks for, then record the outcome on it. */
   router.post('/userRequests/:requestId/approve', async (c) => {
+    c.var.log.keep('requestApproved').set({ userRequestId: c.req.param('requestId') });
     const db = createDb(c.env);
     const requestId = c.req.param('requestId');
     const request = await db
@@ -255,6 +270,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
   });
 
   router.post('/userRequests/:requestId/reject', async (c) => {
+    c.var.log.keep('requestRejected').set({ userRequestId: c.req.param('requestId') });
     const db = createDb(c.env);
     const requestId = c.req.param('requestId');
     const body: { message?: string } = await c.req.json().catch(() => ({}));
@@ -401,6 +417,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     for (const chunk of chunkArray(updates, 50)) {
       await db.batch(chunk as [(typeof chunk)[number], ...typeof chunk]);
     }
+    c.var.log.keep('fixStatCeilings').set({ fixed: mismatches.length });
     return c.json({ fixed: mismatches.length });
   });
 
@@ -418,6 +435,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     for (const chunk of chunkArray(updates, 50)) {
       await db.batch(chunk as [(typeof chunk)[number], ...typeof chunk]);
     }
+    c.var.log.keep('fixReadPositions').set({ fixed: rows.length });
     return c.json({ fixed: rows.length });
   });
 
@@ -433,6 +451,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     const { keepId, removeId } = body;
     if (!keepId || !removeId) return c.json({ message: 'keepId and removeId are required' }, 400);
     if (keepId === removeId) return c.json({ message: 'Pick two different manga' }, 400);
+    c.var.log.keep('mergeManga').set({ keepId, removeId });
 
     const both = await db
       .select({
@@ -527,7 +546,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       if (keys.length) await c.env.IMG.delete(keys);
       coversDeleted = keys.length;
     } catch (err) {
-      console.warn(`mergeManga: could not delete covers for ${removeId}`, err);
+      getLog().warn('mergeManga: could not delete covers', { removeId, err: String(err) });
     }
 
     return c.json({

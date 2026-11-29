@@ -144,7 +144,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     { userID: string; currentIndex: number; avatarUrl: string; userName: string }[],
     Error
   >({
-    queryKey: [manga ? manga.mangaId : null, 'friends'],
+    queryKey: ['sharedFriends', manga ? manga.mangaId : null],
     queryFn: () => fetchFriendsData(manga),
     meta: {
       errorMessage: 'Failed to Friends Progress!',

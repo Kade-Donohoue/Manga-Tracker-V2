@@ -1,6 +1,6 @@
 /**
  * Sites the scraping server can add manga from (keep in sync with the enabled sites in
- * puppeteerServer/puppeteerScripts/sites.ts). `hosts` are matched against bookmark URLs.
+ * kumo/src/sites/index.ts). `hosts` are matched against bookmark URLs.
  */
 export const supportedSites = [
   { name: 'Manganato', url: 'https://www.manganato.gg/', hosts: ['manganato'] },

@@ -1,0 +1,11 @@
+/node_modules*
+/dist*
+/config.jsonc
+/config.dev.jsonc
+/config.prod.jsonc
+/config*.bak
+# Older names
+/config.json
+/config.json.dev
+/config.json.prod
+/config.json*.bak

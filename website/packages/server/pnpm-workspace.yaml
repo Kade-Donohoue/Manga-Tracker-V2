@@ -1,6 +1,9 @@
 allowBuilds:
-  '@prisma/engines': set this to true or false
   esbuild: set this to true or false
-  prisma: set this to true or false
   sharp: set this to true or false
   workerd: set this to true or false
+
+# Keep better-auth and its plugins on the same exact version and core, or
+# their types stop matching (api-key plugin type errors in src/lib/auth.ts).
+overrides:
+  '@better-auth/core': 1.7.25

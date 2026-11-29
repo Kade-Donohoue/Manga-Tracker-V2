@@ -18,6 +18,7 @@
     "build:staging": "pnpm clean:build && pnpm build:chrome:staging",
     "build:all:staging": "pnpm clean:build && pnpm build:chrome:staging && pnpm build:firefox:staging",
     "package:all": "pnpm package:chrome && pnpm package:firefox",
+    "release:firefox": "node scripts/release-firefox.mjs",
     "test:sites": "node tests/sites/run.cjs",
     "test:sites:server": "node tests/sites/run.cjs --server"
   },
@@ -29,7 +30,13 @@
       "https://devmanga.kdonohoue.com/*",
       "http://localhost:8787/*"
     ],
-    "permissions": ["storage"]
+    "permissions": ["storage"],
+    "browser_specific_settings": {
+      "gecko": {
+        "id": "tomari-manga-tracker@kdonohoue.com",
+        "update_url": "https://manga.kdonohoue.com/api/extension/firefox/updates.json"
+      }
+    }
   },
   "devDependencies": {
     "@types/chrome": "^0.0.233",

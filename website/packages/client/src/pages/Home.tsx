@@ -16,29 +16,32 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
 import { supportedSites } from '../supportedSites';
 import { BrandMark } from '../components/layout/AuthLayout';
+import ExtensionInstallButton from '../components/extension/ExtensionInstallButton';
 
-const features = [
-  {
-    icon: <CollectionsBookmarkIcon />,
-    title: 'One library',
-    body: 'Keep every series you read in one place, whichever site it comes from.',
-  },
-  {
-    icon: <ExtensionIcon />,
-    title: 'Automatic progress',
-    body: 'The browser extension saves your chapter as you read, with no copy-pasting.',
-  },
-  {
-    icon: <InsightsIcon />,
-    title: 'Reading stats',
-    body: 'See how much you read, what is waiting for you, and how your pace changes.',
-  },
-  {
-    icon: <GroupIcon />,
-    title: 'Read with friends',
-    body: 'See what friends are reading, compare stats and recommend series.',
-  },
-];
+const features: { icon: React.ReactNode; title: string; body: string; action?: React.ReactNode }[] =
+  [
+    {
+      icon: <CollectionsBookmarkIcon />,
+      title: 'One library',
+      body: 'Keep every series you read in one place, whichever site it comes from.',
+    },
+    {
+      icon: <ExtensionIcon />,
+      title: 'Automatic progress',
+      body: 'The browser extension saves your chapter as you read, with no copy-pasting.',
+      action: <ExtensionInstallButton size="small" variant="outlined" />,
+    },
+    {
+      icon: <InsightsIcon />,
+      title: 'Reading stats',
+      body: 'See how much you read, what is waiting for you, and how your pace changes.',
+    },
+    {
+      icon: <GroupIcon />,
+      title: 'Read with friends',
+      body: 'See what friends are reading, compare stats and recommend series.',
+    },
+  ];
 
 export default function Home() {
   return (
@@ -159,6 +162,7 @@ export default function Home() {
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {f.body}
               </Typography>
+              {f.action && <Box sx={{ mt: 1.5 }}>{f.action}</Box>}
             </Card>
           ))}
         </Box>

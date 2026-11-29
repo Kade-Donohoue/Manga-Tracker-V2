@@ -56,8 +56,6 @@ export async function sendEmail(
     throw new Error(`SES error ${res.status}: ${err}`);
   }
 
-  console.log(res);
-
   return res.json();
 }
 

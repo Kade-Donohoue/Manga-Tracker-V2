@@ -67,7 +67,7 @@ export type friend = {
   friendId: number;
   userID: string;
   userName: string;
-  imageURl: string;
+  imageURL: string;
   createdAt: string;
   respondedAt: string;
   sentAt: string;

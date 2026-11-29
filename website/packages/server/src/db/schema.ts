@@ -152,6 +152,19 @@ export const mangaData = sqliteTable(
     authors: text('authors').notNull().default('[]'),
     /** JSON array of every known title. The first one is the main title and matches mangaName. */
     titles: text('titles').notNull().default('[]'),
+    /**
+     * Hash of the chapter list (slugList + chapterTextList), computed by the scraping server.
+     * Lets it check a fresh scrape against the stored list without downloading it. NULL = unknown;
+     * the next update then sends the full list and fills it in.
+     */
+    chapterHash: text('chapterHash'),
+    /** When the scraping server last checked the site's cover for changes (see coverImages.hash). */
+    coverCheckedAt: text('coverCheckedAt'),
+    /**
+     * When the scraping server last confirmed the stored chapter list is current. Comix compares
+     * the site's "last chapter uploaded" time against it to skip walking an unchanged list.
+     */
+    chaptersCheckedAt: text('chaptersCheckedAt'),
   }
   // (table) => [unique('mangaData_Unique').on(table.sourceId, table.source)] // got tired fighting migration will get working later... maybe
 );
@@ -185,6 +198,8 @@ export const coverImages = sqliteTable(
       .text('savedAt')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
+    /** Perceptual hash of the image (from the scraping server); NULL for covers saved before it. */
+    hash: t.text('hash'),
   }),
   (table) => [
     unique('coverImage_Unique').on(table.mangaId, table.coverIndex),
@@ -275,9 +290,9 @@ export const userRequests = sqliteTable(
 export const apikey = sqliteTable('apikey', {
   id: text('id').primaryKey(),
   configId: text('config_id').notNull().default('default'),
-  name: text('name').notNull(),
-  start: text('start').notNull(),
-  prefix: text('prefix').notNull(),
+  name: text('name'),
+  start: text('start'),
+  prefix: text('prefix'),
   key: text('key').notNull(),
   referenceId: text('referenceId').notNull(),
   refillInterval: integer('refillInterval'), // ms
@@ -364,6 +379,22 @@ export const subscriptions = sqliteTable(
     }>('keys').notNull(),
   },
   (t) => [primaryKey({ columns: [t.userID, t.id] })]
+);
+
+/**
+ * When each area of a user's data last changed (ms since epoch), so open clients can poll
+ * GET /api/sync and refetch only what changed. Written by bumpSync (src/lib/sync.ts).
+ */
+export const userSync = sqliteTable(
+  'userSync',
+  {
+    userID: text('userID')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    scope: text('scope', { enum: ['manga', 'categories', 'friends'] }).notNull(),
+    updatedAt: integer('updatedAt').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userID, t.scope] })]
 );
 
 //--------------------------

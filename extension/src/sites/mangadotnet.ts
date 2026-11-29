@@ -4,7 +4,7 @@ import { titleBefore } from '../core/pageTitle';
 import { trackEndMarker } from '../core/trackers/endMarkerTracker';
 import { waitForElement } from '../core/waitForElement';
 
-// Mirrors puppeteerServer/puppeteerScripts/mangadotnet.ts:
+// Mirrors kumo/src/sites/mangadotnet.ts:
 //   sourceId = "{mangaId}({language})"
 //   slug     = "{chapterId}" or "{chapterId}?source=user" for user uploads
 

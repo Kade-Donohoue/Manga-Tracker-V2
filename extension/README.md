@@ -16,13 +16,14 @@ From this directory:
 pnpm install
 ```
 
-Set `PLASMO_PUBLIC_BACKEND_URL` in the appropriate environment file:
+Copy `.env.example` to `.env.development` and/or `.env.production` and set the website server's
+URL:
 
 ```env
 PLASMO_PUBLIC_BACKEND_URL=https://your-backend.com
 ```
 
-Development uses `.env.development`; production builds use `.env.production`.
+`pnpm dev` and the `:staging` builds use `.env.development`; the other builds use `.env.production`.
 
 ## Development
 
@@ -64,13 +65,9 @@ Firefox MV2 output:
 build/firefox-mv2-prod/
 ```
 
-Build both targets with:
-
-```bash
-pnpm build:all
-```
-
-The `build:all` script produces both directories above. It does not create ZIP archives.
+Build both targets with `pnpm build:all`. Every `build*` script clears `build/` and `.plasmo/`
+first. The `:staging` variants (`build:staging`, `build:all:staging`, ...) build against
+`.env.development`.
 
 ## Loading the Extension
 
@@ -97,12 +94,14 @@ extension/
 │   ├── auth/             # Better Auth client
 │   ├── background.ts     # Plasmo background entrypoint
 │   ├── background/       # Background message handling
-│   ├── contents/         # Plasmo content-script entrypoints
+│   ├── contents/         # Plasmo content-script entrypoints (manga sites, and the website itself)
 │   ├── content/          # Content-script implementation
 │   ├── core/             # Shared tracking logic
 │   ├── popup.tsx         # Plasmo popup and login state
 │   ├── shared/           # Shared utilities and messaging
 │   └── sites/            # Site detection and parsers
+├── scripts/              # release-firefox.mjs
+├── tests/sites/          # Live site checks for the adapters
 ├── package.json          # Scripts, manifest settings, and dependencies
 └── tsconfig.json         # TypeScript configuration
 ```
@@ -114,19 +113,25 @@ Plasmo generates the browser manifest from `package.json` and the entrypoint con
 | Command | Description |
 | --- | --- |
 | `pnpm dev` | Watch and build the Chrome development package |
-| `pnpm build` | Build the Chrome production package |
-| `pnpm build:chrome` | Build Chrome MV3 |
-| `pnpm build:firefox` | Build Firefox MV2 |
-| `pnpm build:all` | Build both browser targets |
+| `pnpm build` | Clean, then build the Chrome production package |
+| `pnpm build:chrome` / `build:firefox` | Build one target (no clean) |
+| `pnpm build:all` | Clean, then build both targets |
+| `pnpm build:staging` / `build:all:staging` | Same, against `.env.development` |
+| `pnpm package:chrome` / `package:firefox` / `package:all` | Zip the production builds for the stores |
+| `pnpm release:firefox` | Build, have Mozilla sign, and publish the self-hosted Firefox add-on (see below) |
+| `pnpm test:sites` | Live check of every site adapter in a real browser (`tests/sites/cases.json`) |
+| `pnpm test:sites:server` | Same, also comparing with [Kumo](../kumo/README.md)'s scrapers (needs `pnpm build` in `kumo/` and Redis) |
 
 ## Supported Sites
 
 - Asura Scans
 - Comix
-- Mangadex
-- Mangafire
-- Manganato
-- End Level through the generic parser
+- MangaDex
+- MangaDot (mangadot.net)
+- MangaFire
+- MangaNato
+
+Adapters live in `src/sites/`; `pnpm test:sites` checks them against live pages.
 
 ## Troubleshooting
 
@@ -138,9 +143,18 @@ If API requests fail, verify `PLASMO_PUBLIC_BACKEND_URL`, backend CORS/trusted-o
 
 ## Publishing
 
-Create an archive of the relevant production directory before uploading it to the Chrome Web Store or Firefox Add-ons Store:
+**Chrome Web Store**: `pnpm build:all && pnpm package:all` (or `pnpm ext:package` from the repo
+root) creates `manga-tracker-extension-chrome.zip` to upload. After the release goes live, set
+`EXTENSION_CHROME_VERSION` in the server's `wrangler.jsonc` so the site's "update available"
+notice knows about it.
+
+**Firefox** is self-hosted (unlisted, signed by Mozilla) rather than on the Add-ons Store. Bump
+`version` in `package.json`, then:
 
 ```bash
-cd build/chrome-mv3-prod && zip -r ../../tomari-chrome-extension.zip .
-cd ../firefox-mv2-prod && zip -r ../../tomari-firefox-extension.zip .
+AMO_JWT_ISSUER=user:12345:67 AMO_JWT_SECRET=... pnpm release:firefox
 ```
+
+This builds, signs, and uploads the `.xpi` and `updates.json` to R2, where installed copies pick
+up the update. Optional: `R2_BUCKET`, `SITE_URL`. A signed version can't be re-signed, so each
+release needs a new version.

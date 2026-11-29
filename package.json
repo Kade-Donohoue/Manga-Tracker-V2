@@ -1,0 +1,33 @@
+{
+  "name": "manga-tracker",
+  "private": true,
+  "description": "Shortcuts for the common tasks across every package. Each one runs the matching script inside its package.",
+  "scripts": {
+    "install:all": "pnpm install && pnpm -C website install && pnpm -C website/packages/server install && pnpm -C website/packages/client install && pnpm -C kumo install && pnpm -C board install && pnpm -C extension install",
+    "dev": "pnpm -C website run dev",
+    "dev:all": "concurrently --names web,tunnel --prefix-colors cyan,magenta \"pnpm -C website run dev\" \"pnpm -C website run tunnel\"",
+    "dev:all:ext": "concurrently --names web,tunnel,ext --prefix-colors cyan,magenta,green \"pnpm -C website run dev\" \"pnpm -C website run tunnel\" \"pnpm -C extension run dev\"",
+    "tunnel": "pnpm -C website run tunnel",
+    "typecheck": "pnpm -C website run typecheck && pnpm -C kumo run typecheck",
+    "deploy": "pnpm -C website run deploy",
+    "deploy:server": "pnpm -C website run deploy:server",
+    "deploy:client": "pnpm -C website run deploy:client",
+    "logs": "pnpm -C website run logs",
+    "logs:prod": "pnpm -C website run logs:prod",
+    "db:generate": "pnpm -C website run db:generate",
+    "db:status": "pnpm -C website run db:status",
+    "db:status:prod": "pnpm -C website run db:status:prod",
+    "db:migrate": "pnpm -C website run db:migrate",
+    "db:migrate:prod": "pnpm -C website run db:migrate:prod",
+    "db:studio": "pnpm -C website run db:studio",
+    "kumo": "pnpm -C kumo run start:dev",
+    "kumo:prod": "pnpm -C kumo run start:prod",
+    "board": "pnpm -C board start",
+    "ext:dev": "pnpm -C extension run dev",
+    "ext:build": "pnpm -C extension run build:all",
+    "ext:package": "pnpm -C extension run build:all && pnpm -C extension run package:all"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

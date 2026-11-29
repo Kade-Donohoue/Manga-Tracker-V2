@@ -10,17 +10,10 @@ import { scheduled } from './scheduledTasks';
 import adminRouter from './routes/api/admin.routes';
 import userRouter from './routes/api/user.route';
 import notifRouter from './routes/notifs/notif';
-import { MiddlewareHandler } from 'hono';
-import { AppBindings } from './lib/types';
+import syncRouter from './routes/api/sync.routes';
+import extensionRouter from './routes/api/extension.routes';
 
 const app = createApp();
-
-export const logging: MiddlewareHandler<AppBindings> = async (c, next) => {
-  console.log('PAth: ', c.req.path);
-  return next();
-};
-
-app.use('*', logging);
 
 const routes = [
   { route: '/api', router: index },
@@ -31,6 +24,8 @@ const routes = [
   { route: '/api/serverReq/data', router: adminRouter },
   { route: '/api/user', router: userRouter },
   { route: '/api/notifs', router: notifRouter },
+  { route: '/api/sync', router: syncRouter },
+  { route: '/api/extension', router: extensionRouter },
 ] as const;
 
 routes.forEach(({ route, router }) => {

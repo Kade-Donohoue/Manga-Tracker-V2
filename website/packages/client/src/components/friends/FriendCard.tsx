@@ -64,7 +64,7 @@ export default function FriendCard({
     <>
       <FriendCardShell
         name={friend.userName}
-        imageUrl={friend.imageURl}
+        imageUrl={friend.imageURL}
         subtitle={`Friends since ${since}`}
         onClick={() => openFriend(friend.userID)}
         headerAction={

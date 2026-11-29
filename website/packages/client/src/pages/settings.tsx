@@ -59,6 +59,8 @@ import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import ExtensionOutlinedIcon from '@mui/icons-material/ExtensionOutlined';
+import ExtensionSettings from '../components/extension/ExtensionSettings';
 
 const uiSettingsConfig = [
   {
@@ -91,7 +93,13 @@ const uiSettingsConfig = [
   },
 ];
 
-type SettingsTab = 'appearance' | 'notifications' | 'categories' | 'account' | 'about';
+type SettingsTab =
+  | 'appearance'
+  | 'notifications'
+  | 'categories'
+  | 'extension'
+  | 'account'
+  | 'about';
 
 const settingsTabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: 'appearance', label: 'Appearance', icon: <PaletteOutlinedIcon fontSize="small" /> },
@@ -101,6 +109,7 @@ const settingsTabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] 
     icon: <NotificationsOutlinedIcon fontSize="small" />,
   },
   { id: 'categories', label: 'Categories', icon: <CategoryOutlinedIcon fontSize="small" /> },
+  { id: 'extension', label: 'Extension', icon: <ExtensionOutlinedIcon fontSize="small" /> },
   { id: 'account', label: 'Account', icon: <PersonOutlineIcon fontSize="small" /> },
   { id: 'about', label: 'About', icon: <InfoOutlinedIcon fontSize="small" /> },
 ];
@@ -147,6 +156,7 @@ export default function settings() {
         <CategoryManager />
       </SettingsSection>
     ),
+    extension: <ExtensionSettings />,
     account: authStatus.isLoading ? (
       <Typography color="text.secondary">Loading session…</Typography>
     ) : !authStatus.isLoggedIn ? (

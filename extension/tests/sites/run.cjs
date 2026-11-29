@@ -5,21 +5,21 @@
  *   node tests/sites/run.cjs [--server] [case names...]
  *
  * For each case in cases.json it opens the chapter in a real browser (patchright, from
- * ../puppeteerServer), injects the bundled adapters and checks:
+ * ../kumo), injects the bundled adapters and checks:
  *   - the expected adapter is picked for the URL
  *   - getSourceId / getChapterId / getTitle return values
  *   - the tracker finds its end-of-chapter element, and that it sits near the end of the chapter
  *   - reading through: scrolling to the end with the mouse wheel completes the chapter
  *     (skip with --no-read; not run for page-counter trackers)
- * With --server it also runs the puppeteer server's getManga on the same URL (needs
- * `npx tsc` in puppeteerServer and Redis running) and checks the sourceId matches and the
+ * With --server it also runs Kumo's getManga on the same URL (needs
+ * `pnpm build` in kumo and Redis running) and checks the sourceId matches and the
  * chapter resolves to the server's current index in slugList.
  */
 const fs = require('fs');
 const path = require('path');
 
 const EXT = path.resolve(__dirname, '../..');
-const SERVER = process.env.TOMARI_SERVER_DIR || path.resolve(EXT, '../puppeteerServer');
+const SERVER = process.env.TOMARI_SERVER_DIR || path.resolve(EXT, '../kumo');
 
 const args = process.argv.slice(2);
 const withServer = args.includes('--server');
@@ -134,7 +134,7 @@ async function main() {
   if (withServer) {
     const dist = path.join(SERVER, 'dist');
     serverMods = { dist };
-    ctx = await require(path.join(dist, 'jobQueue.js')).getBrowser(); // also wires up site modules
+    ctx = await require(path.join(dist, 'browser.js')).getBrowser(); // also wires up site modules
   } else {
     const browser = await chromium.launch({ headless: false, channel: 'chrome' });
     ctx = await browser.newContext();
@@ -163,7 +163,7 @@ async function main() {
       }
 
       if (serverMods && c.server) {
-        const mod = require(path.join(serverMods.dist, 'puppeteerScripts', c.server.module));
+        const mod = require(path.join(serverMods.dist, 'sites', c.server.module));
         const job = { data: {}, log: async () => {}, updateProgress: async () => {} };
         const callArgs = c.server.specialFetchDataArg ? [c.url, false, true, [], '', '', job] : [c.url, false, true, [], '', job];
         try {
@@ -172,13 +172,20 @@ async function main() {
           r.server = { sourceId: srv.sourceId, currentIndex: srv.currentIndex, chapters: slugs.length };
           if (srv.sourceId !== r.sourceId) r.problems.push(`sourceId "${r.sourceId}" != server "${srv.sourceId}"`);
           // Same lookup the content script does
+          const texts = String(srv.chapterTextList).split(',').map((s) => s.trim());
           const idx = await page.evaluate(
-            async ({ bundle, slugs, chapterId }) => {
+            async ({ bundle, slugs, texts, chapterId }) => {
               if (!window.__tomariTest) (0, eval)(bundle);
               const a = window.__tomariTest.getAdapter();
-              return a.findChapterIndex ? a.findChapterIndex(slugs, chapterId) : slugs.indexOf(chapterId);
+              const byId = a.findChapterIndex ? a.findChapterIndex(slugs, chapterId) : slugs.indexOf(chapterId);
+              if (byId !== -1) return byId;
+              // Then by chapter number, as src/content/index.ts does (MangaFire's chapter links
+              // carry a code that isn't in the stored id list)
+              const number = a.getChapterNumber?.();
+              if (number == null || !Number.isFinite(number) || texts.length !== slugs.length) return -1;
+              return texts.findIndex((t) => t !== '' && Number(t) === number);
             },
-            { bundle, slugs, chapterId: r.chapterId }
+            { bundle, slugs, texts, chapterId: r.chapterId }
           );
           r.server.extensionIndex = idx;
           if (idx === -1) r.problems.push(`chapter "${r.chapterId}" not found in server slugList`);

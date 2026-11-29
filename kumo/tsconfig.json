@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "esnext",
+    "esModuleInterop": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    // Don't type-check libraries' .d.ts files (ioredis 6's reference an untyped package)
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

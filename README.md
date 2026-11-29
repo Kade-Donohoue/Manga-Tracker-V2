@@ -1,5 +1,5 @@
 # Manga Tracker V2
- A web-based platform designed to streamline manga tracking across various websites. Built with Cloudflare, React, and Puppeteer, it offers a fast, reliable, and modern experience for manga readers. Users can easily browse and view chapters, add new manga to their collection, and access detailed reading statistics — all from a centralized, intuitive interface. Behind the scenes, Puppeteer automates data collection, while Cloudflare ensures high availability and performance.
+ A web-based platform designed to streamline manga tracking across various websites. Built with Cloudflare and React, it offers a fast, reliable, and modern experience for manga readers. Users can easily browse and view chapters, add new manga to their collection, and access detailed reading statistics — all from a centralized, intuitive interface. Behind the scenes, Kumo (its scraping server) automates data collection, while Cloudflare ensures high availability and performance.
 
 ## How to Use
 
@@ -20,22 +20,29 @@ Have a question, suggestion, or need a hand? Come hang out in our [**Discord Ser
 
 ### Project Structure
 
-The project is organized into several root folders, each handling a specific part of the system.  
-Each folder includes its own `README.md` with setup instructions specific to that component.
+Each folder has its own `README.md` with setup instructions for that part.
 
+| Folder | What it is | Needed? |
+| --- | --- | --- |
+| [`website/`](website/README.md) | The React web app (Cloudflare Pages) and its API server (Cloudflare Worker, D1, R2, KV) | **Required** |
+| [`kumo/`](kumo/README.md) | Kumo, the scraping server: fetches manga data from the supported sites and keeps it up to date | **Required** |
+| [`extension/`](extension/README.md) | Browser extension (Chrome, Firefox) that tracks your reading progress on manga sites | Optional |
+| [`board/`](board/README.md) | Dashboard (Bull Board) for Kumo's job queues | Optional |
+| [`utils/`](utils/README.md) | The 3.x to 4.x migration tool and old one-off scripts. **Check here when upgrading across a major version.** | Optional |
+| [`slashCommandBot/`](slashCommandBot/README.md) | Discord bot; **not working** since 4.0 | — |
 
-- **`utils/`**  
-  Contains various tools and scripts for tasks like viewing logs, migrating to new database versions, and other utility functions. **If you are updating and their are changes to the Database check this folder out!**
+Start with `website/`, then `kumo/`.
 
-- **`puppeteerServer/`**  
-  Responsible for collecting manga data from supported websites using Puppeteer. This is one of the required components for running the tracker.
+### Root shortcuts
+The root `package.json` runs the common tasks in the right package:
 
-- **`website/`**  
-  Hosts both the Cloudflare server and the React-based web app. This is the main user interface and another required component for running the app.
-
-- **`slashCommandBot/ (Currently Not Working)`**  
-  A Discord bot that lets users interact with the tracker using slash commands. This component is optional.
-
-> - **For the best experience**, it's recommended to use the **web app**.  
-> - **Each folder has its own `README.md`** with setup instructions.  
-> - **Required for core functionality**: `puppeteerServer/` and `website/`
+| Command | What it does |
+| --- | --- |
+| `pnpm install:all` | Installs every package |
+| `pnpm dev` / `pnpm dev:all` / `pnpm dev:all:ext` | Website dev servers; `:all` adds the tunnel, `:ext` adds the extension watcher |
+| `pnpm kumo` / `kumo:prod` | Starts Kumo with `config.dev.jsonc` / `config.prod.jsonc` |
+| `pnpm board` | Starts the job board |
+| `pnpm typecheck` | Type checks the website and Kumo |
+| `pnpm deploy` | Deploys the website (server and client) |
+| `pnpm db:migrate` / `db:migrate:prod` | Applies database migrations |
+| `pnpm ext:build` / `ext:package` | Builds / zips the extension |

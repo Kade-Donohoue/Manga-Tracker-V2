@@ -1,5 +1,6 @@
 import { createDb } from '@/db';
 import { createRouter } from '@/lib/create-app';
+import { bumpSync } from '@/lib/sync';
 import { requireAuth } from '@/middlewares/require-auth';
 import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
@@ -11,7 +12,8 @@ import {
 } from '@/schemas/zodSchemas';
 import { recommendations, userData, userRequests } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
-import { error } from 'console';
+import { preview } from '@/lib/logger';
+import { kumoFetch } from '@/lib/kumo';
 
 const addRouter = createRouter();
 
@@ -21,19 +23,18 @@ addRouter.post('/addManga', zValidator('json', addMangaSchema), async (c) => {
 
   if (urls && urls.length <= 0) return c.json({ Message: 'No Urls Provided!' }, 500);
 
-  console.log(urls);
+  c.var.log.set({ urlCount: urls.length, userCat });
 
-  const mangaReq: any = await fetch(
-    `${c.env.PUPPETEER_SERVER}/getManga?urls=${urls.join('&urls=')}&pass=${c.env.SERVER_PASSWORD}`,
-    {
-      method: 'GET',
-    }
-  );
-
-  console.log(mangaReq.status);
+  const query = new URLSearchParams(urls.map((url) => ['urls', url]));
+  const mangaReq: any = await kumoFetch(c.env, `/getManga?${query}`);
 
   if (!mangaReq.ok) {
-    const errorResp = await mangaReq.json();
+    const errorResp = await mangaReq.json().catch(() => ({}));
+    c.var.log.warn('Scraping server rejected the add request', {
+      scraperStatus: mangaReq.status,
+      scraperMessage: errorResp.message,
+      urls: preview(urls, 5),
+    });
     return c.json(
       {
         message: errorResp.message,
@@ -45,11 +46,20 @@ addRouter.post('/addManga', zValidator('json', addMangaSchema), async (c) => {
   const ids: {
     batchId: string;
     enqueued: { fetchId: string; url: string }[];
-    errors: { reason: string; url: string }[];
+    /** URLs Kumo refused (unsupported site, bad link), passed back to the client as-is */
+    rejected?: { reason: string; url: string }[];
+    /** @deprecated Older scraping servers' name for `rejected` */
+    errors?: { reason: string; url: string }[];
   } = await mangaReq.json();
-  console.log(ids.errors);
-
-  console.log(ids.enqueued);
+  const rejected = ids.rejected ?? ids.errors ?? [];
+  c.var.log.set({ batchId: ids.batchId, enqueued: ids.enqueued?.length ?? 0 });
+  if (rejected.length) {
+    // Usually unsupported sites or bad links; worth seeing to know what users try to add
+    c.var.log.warn('Some URLs could not be queued', {
+      rejected: rejected.length,
+      errors: preview(rejected, 5),
+    });
+  }
 
   await Promise.all(
     ids.enqueued.map((m) =>
@@ -67,7 +77,7 @@ addRouter.post('/addManga', zValidator('json', addMangaSchema), async (c) => {
     )
   );
 
-  return c.json(ids, 200);
+  return c.json({ ...ids, rejected }, 200);
 });
 
 addRouter.post('/checkStatus', zValidator('json', addStatusSchema), async (c) => {
@@ -144,12 +154,22 @@ addRouter.post('/recomended', zValidator('json', addRecomendedSchema), async (c)
     );
   }
 
-  await db
+  const accepted = await db
     .update(recommendations)
     .set({ status: 'accepted' })
     .where(
       and(eq(recommendations.receiverId, currentUser.id), eq(recommendations.mangaId, mangaId))
-    );
+    )
+    .returning({ recommenderId: recommendations.recommenderId });
+
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
+  // The recommendation's status shows on both sides of the friendship
+  await bumpSync(
+    db,
+    [currentUser.id, ...accepted.map((r) => r.recommenderId)],
+    'friends',
+    c.var.log
+  );
 
   if (upsertResult.meta.rows_written <= 0 || !upsertResult.meta.changed_db) {
     return new Response(JSON.stringify({ message: 'Already Tracked, Updated chapter!' }), {

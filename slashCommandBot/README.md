@@ -1,35 +1,34 @@
 # Slash Command Bot
-## Description
-Discord bot that interacts with backend of activity to provide tracked manga info
 
-## Requirements
-- node JS 20.11.0
-- npm 10.2.4
-- an application created in the Discord developer portal
+> **Not working.** The bot was written against the 3.x API (endpoints like
+> `/api/data/pull/getUserManga` with an `access_token` header), which was replaced in 4.0. It
+> needs porting to the current API (Better Auth API keys) before it can run. Kept for reference.
 
+A Discord bot that shows a user's tracked manga through slash commands (`/manga add`, `bulkadd`,
+`card`, `feed`, `mystats`, `remove`, `forgetme`).
 
-## How to Use
-1. Download repo
-2. Install all required modules using `npm install`
-3. Fill out `tokenSample.json` with the required info and rename it to `token.json`
-4. Check out `config.json` and provide urls for worker and image bucket
-5. start activity server
-6. Use `node .` in the repo folder to start the bot
+## Setup
+1. Create an application in the [Discord developer portal](https://discord.com/developers/applications).
+2. `npm install`
+3. Copy `data/tokenSample.json` to `data/token.json` and fill it in.
+4. Copy `data/config.json.example` to `data/config.json` and fill it in.
+5. `node .`
 
-# Config
+## `data/token.json`
+| Key | What it is |
+| --- | --- |
+| `code` | Bot token (developer portal > Bot; you may need to reset it to see it) |
+| `public` | Public key (developer portal > General Information) |
+| `appID` | Application ID (developer portal > General Information) |
+| `guildID` | Your test server's ID, for guild-only commands |
 
-## token.json
-- code: Token of bot. Found under the bot section of the discord developer portal. You may have to reset the token to get it
-- public: Public Key of the discord bot. This can be found under general information of Discord developer portal
-- appID: Application ID of the discord bot. This can be found under general information of Discord developer portal
-- guildID: ID of your test discord server
+## `data/config.json`
+| Key | What it is |
+| --- | --- |
+| `serverUrl` | The website server's URL |
+| `serverPassword` | Credential sent to the server |
+| `imageUrlBase` | Base URL of the R2 image bucket |
+| `globalCommands` | `true` registers commands everywhere the bot is (including DMs); `false` only in `guildID` |
 
-## config.json
-- globalCommands: (default: false) Have commands as global (anywhere the bot is including DMs) or just the provided guildID
-- updateDelay: (default: 7200000) Delay in milliseconds between updating all manga stored in DB
-- updateAtStart: (default: true) whether or not all manga should be updated when started
-- allowManganatoScans: (default: true) Enable or disable the ability to add or update Manganato
-- allowReaperScans: (default: false) Enable or disable the ability to add or update Reaper Scans(protected by cloudflare)
-- allowReaperScansFake: (default: true) Enable or disable the ability to add or update Reaper-Scans(May work better for scraping and contains same content)
-- serverUrl: (default: blank) URL for server worker 
-- imageUrlBase: (default: blank) url base for image bucket
+The other keys in `config.json.example` (`updateDelay`, `updateAtStart`, `allow*`) are no longer
+read.

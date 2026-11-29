@@ -167,7 +167,7 @@ export default function MangaCorrection({
     if (pollToken.current === token) {
       setRefetch({
         phase: 'failed',
-        message: 'Still running after 15 minutes; check the queue viewer.',
+        message: 'Still running after 15 minutes; check the job board.',
       });
     }
   };
