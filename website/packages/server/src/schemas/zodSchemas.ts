@@ -233,6 +233,8 @@ export const refetchMangaSchema = z.object({
   mangaId: z.uuid(),
   /** Any chapter URL of the manga; the scraper gets everything else from it */
   url: z.url({ protocol: /^https?$/ }).trim().max(500),
+  /** Scrape without saving; check with /refetchPreview, save with /refetchApply */
+  preview: z.boolean().optional(),
 });
 
 export const isTrackingMangaSchema = z.object({

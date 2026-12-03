@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Spotlight: marquee</title>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="spotlight.css">
+<style>
+  :root { --w: 1400px; --h: 560px; }
+  .copy { position: absolute; left: 90px; top: 0; bottom: 0; width: 600px; display: flex; flex-direction: column; justify-content: center; gap: 22px; z-index: 2; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand .logo { width: 60px; height: 60px; border-radius: 14px; background: #fff; padding: 5px; }
+  .brand .logo img { width: 100%; height: 100%; }
+  .brand span { font: 800 28px 'Bricolage Grotesque', sans-serif; }
+  .copy .headline { font-size: 66px; }
+  .copy .lede { color: #dbe5ff; }
+  /* collage of real UI pieces */
+  .piece { position: absolute; z-index: 3; }
+  .p-banner > * { zoom: 1.2; } .p-pill1 > *, .p-pill2 > * { zoom: 1.6; } .p-toast > * { zoom: 1.2; }
+  .p-banner { left: 800px; top: 60px; transform: rotate(-3deg); }
+  .p-pill1 { left: 840px; top: 300px; transform: rotate(2deg); }
+  .p-pill2 { left: 1110px; top: 330px; transform: rotate(-2deg); }
+  .p-toast { left: 820px; top: 420px; transform: rotate(1.5deg); }
+</style></head>
+<body><div class="stage">
+  <div class="copy">
+    <div class="brand"><div class="logo"><img src="icon.png" alt=""></div><span>Tomari</span></div>
+    <h1 class="headline">Never lose your<br><span class="accent">place again.</span></h1>
+    <p class="lede">Automatic chapter tracking on MangaDex, MangaFire, Asura Scans and more.</p>
+  </div>
+  <div class="piece p-banner"><div class="banner">
+    <div class="t">Track this manga?</div>
+    <div class="d">Would you like to start tracking “The Lantern Keeper's Apprentice”?</div>
+    <div class="b"><button class="never">Don't ask again</button><button class="cancel">Not now</button><button class="confirm">Start tracking</button></div>
+  </div></div>
+  <div class="piece p-pill1"><div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div></div>
+  <div class="piece p-pill2"><div class="pill read"><span class="dot">✓</span><span>Marked read</span></div></div>
+  <div class="piece p-toast"><div class="toast success">Progress saved for "The Lantern Keeper's Apprentice"</div></div>
+</div></body></html>

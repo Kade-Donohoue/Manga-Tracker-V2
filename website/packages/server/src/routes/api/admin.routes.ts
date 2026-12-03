@@ -844,8 +844,8 @@ adminRouter.get('/adminManga/:mangaId', async (c) => {
 
 /** Queue a full refetch from a chapter URL; returns a job id for refetchStatus. */
 adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async (c) => {
-  const { mangaId, url } = c.req.valid('json');
-  const started = await startRefetch(c.env, createDb(c.env), mangaId, url);
+  const { mangaId, url, preview: previewOnly } = c.req.valid('json');
+  const started = await startRefetch(c.env, createDb(c.env), mangaId, url, previewOnly);
   if (!started.ok) return c.json({ message: started.message }, started.status);
   return c.json({ jobId: started.jobId, site: started.site, url: started.url });
 });

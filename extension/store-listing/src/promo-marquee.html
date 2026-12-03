@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Marquee promo tile</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1400px; --h: 560px; }
+  .copy { position: absolute; left: 90px; top: 0; bottom: 0; width: 600px; display: flex; flex-direction: column; justify-content: center; gap: 24px; z-index: 2; }
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .brand .logo { width: 64px; height: 64px; border-radius: 14px; background: #fff; padding: 5px; }
+  .brand .logo img { width: 100%; height: 100%; }
+  .brand span { font: 800 30px 'Bricolage Grotesque', sans-serif; }
+  .copy .headline { font-size: 68px; }
+  .browser { left: 760px; top: 60px; width: 760px; height: 600px; }
+  .float-pill { position: absolute; left: 780px; bottom: 40px; transform: scale(1.4); transform-origin: left bottom; z-index: 3; }
+  .float-toast { position: absolute; right: 40px; bottom: 44px; transform: scale(1.1); transform-origin: right bottom; z-index: 3; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="copy">
+    <div class="brand"><div class="logo"><img src="icon.png" alt=""></div><span>Tomari</span></div>
+    <h1 class="headline">Never lose your<br><span class="accent">place again.</span></h1>
+    <p class="lede">Automatic chapter tracking on MangaDex, MangaFire, Asura Scans and more.</p>
+  </div>
+  <div class="browser" data-reader data-scroll="-300"></div>
+  <div class="float-pill"><div class="pill read"><span class="dot">✓</span><span>Marked read</span></div></div>
+  <div class="float-toast"><div class="toast success">Progress saved for "The Lantern Keeper's Apprentice"</div></div>
+</div>
+<script src="reader.js"></script>
+</body></html>

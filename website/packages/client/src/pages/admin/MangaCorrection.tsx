@@ -15,6 +15,8 @@ import {
   Typography,
 } from '@mui/material';
 import { adminApi } from './adminApi';
+import MangaDetailsDialog from './MangaDetailsDialog';
+import RefetchPreview, { type RefetchPreviewData } from './RefetchPreview';
 
 export interface AdminManga {
   mangaId: string;
@@ -42,6 +44,10 @@ type RefetchState =
   | { phase: 'idle' }
   | { phase: 'queuing' }
   | { phase: 'running'; jobId: string; url: string; site: string }
+  /** Scraping for a preview; nothing will be saved */
+  | { phase: 'previewing'; jobId: string; url: string; site: string }
+  | { phase: 'preview'; jobId: string; url: string; data: RefetchPreviewData }
+  | { phase: 'applying'; jobId: string; url: string; data: RefetchPreviewData }
   | { phase: 'done'; message: string }
   | { phase: 'failed'; message: string };
 
@@ -70,6 +76,9 @@ export default function MangaCorrection({
   const [selected, setSelected] = React.useState<AdminManga | null>(null);
   const [url, setUrl] = React.useState('');
   const [refetch, setRefetch] = React.useState<RefetchState>({ phase: 'idle' });
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const [confirmApply, setConfirmApply] = React.useState(false);
+  const [applyError, setApplyError] = React.useState<string | null>(null);
   const cardRef = React.useRef<HTMLDivElement>(null);
   const pollToken = React.useRef(0);
 
@@ -172,10 +181,106 @@ export default function MangaCorrection({
     }
   };
 
+  /** Poll a preview scrape until Kumo has it, then show the comparison. */
+  const pollPreview = async (jobId: string, url: string, token: number) => {
+    const started = Date.now();
+    while (pollToken.current === token && Date.now() - started < POLL_LIMIT_MS) {
+      await sleep(POLL_MS);
+      if (pollToken.current !== token) return;
+
+      let status: { state: string; error?: string } | RefetchPreviewData;
+      try {
+        status = await api(`/refetchPreview/${encodeURIComponent(jobId)}`);
+      } catch (err) {
+        // A 400/404 won't fix itself; anything else is probably transient
+        if (/not started as a preview|not found/i.test((err as Error).message)) {
+          setRefetch({ phase: 'failed', message: (err as Error).message });
+          return;
+        }
+        continue;
+      }
+      if (pollToken.current !== token) return;
+
+      if (status.state === 'completed') {
+        setConfirmApply(false);
+        setRefetch({ phase: 'preview', jobId, url, data: status as RefetchPreviewData });
+        return;
+      }
+      if (status.state === 'failed') {
+        setRefetch({ phase: 'failed', message: (status as any).error || 'Fetching failed' });
+        return;
+      }
+      if (status.state === 'unknown') {
+        setRefetch({ phase: 'failed', message: 'The preview job disappeared (server restarted?)' });
+        return;
+      }
+    }
+    if (pollToken.current === token) {
+      setRefetch({
+        phase: 'failed',
+        message: 'Still running after 15 minutes; check the job board.',
+      });
+    }
+  };
+
+  /** Save the previewed scrape as it is. */
+  const applyPreview = async () => {
+    if (refetch.phase !== 'preview' || !selected) return;
+    const token = ++pollToken.current;
+    const { jobId, url: fetchUrl, data } = refetch;
+    setRefetch({ phase: 'applying', jobId, url: fetchUrl, data });
+    try {
+      const result = await api<{
+        server?: {
+          chaptersWritten?: number;
+          chapterConflicts?: string[];
+          sourceIdConflicts?: { wanted: string; kept: string }[];
+        };
+        savedImageCount: number;
+        failedImageCount: number;
+      }>(`/refetchApply/${encodeURIComponent(jobId)}`, { method: 'POST' });
+      if (pollToken.current !== token) return;
+      const updated = await fetchManga(selected.mangaId).catch(() => null);
+      if (updated) {
+        setSelected(updated);
+        setUrl(updated.firstChapterUrl);
+      }
+      const notes = [
+        result.server?.chapterConflicts?.length
+          ? 'The chapter list changed in the meantime, so new chapters were not added.'
+          : null,
+        result.server?.sourceIdConflicts?.length
+          ? `Source ID ${result.server.sourceIdConflicts[0].wanted} belongs to another manga; kept ${result.server.sourceIdConflicts[0].kept}.`
+          : null,
+        result.failedImageCount
+          ? `Cover upload failed (${result.failedImageCount}).`
+          : result.savedImageCount
+            ? 'Cover updated.'
+            : null,
+      ].filter(Boolean);
+      setRefetch({
+        phase: 'done',
+        message:
+          `Saved${updated ? `: ${updated.chapterCount} chapters, now fetched from ${updated.firstChapterUrl}` : ''}. ` +
+          notes.join(' '),
+      });
+    } catch (err) {
+      if (pollToken.current !== token) return;
+      // Kumo keeps the preview when saving fails, so it can be retried; an expired one can't
+      const message = (err as Error).message;
+      if (/expired|already applied/i.test(message)) {
+        setRefetch({ phase: 'failed', message });
+      } else {
+        setRefetch({ phase: 'preview', jobId, url: fetchUrl, data });
+        setApplyError(message);
+      }
+    }
+  };
   /** 'url': full refetch from the URL field. 'cover': refresh cover + author/description in place. */
-  const startRefetch = async (mode: 'url' | 'cover') => {
+  const startRefetch = async (mode: 'url' | 'cover' | 'preview') => {
     if (!selected) return;
     const token = ++pollToken.current;
+    setApplyError(null);
     setRefetch({ phase: 'queuing' });
     try {
       const {
@@ -190,10 +295,19 @@ export default function MangaCorrection({
           ? { method: 'POST' }
           : {
               method: 'POST',
-              body: JSON.stringify({ mangaId: selected.mangaId, url: url.trim() }),
+              body: JSON.stringify({
+                mangaId: selected.mangaId,
+                url: url.trim(),
+                preview: mode === 'preview',
+              }),
             }
       );
       if (pollToken.current !== token) return;
+      if (mode === 'preview') {
+        setRefetch({ phase: 'previewing', jobId, url: fetchUrl, site });
+        pollPreview(jobId, fetchUrl, token);
+        return;
+      }
       setRefetch({ phase: 'running', jobId, url: fetchUrl, site });
       pollStatus(jobId, token);
     } catch (err) {
@@ -202,7 +316,14 @@ export default function MangaCorrection({
     }
   };
 
-  const busy = refetch.phase === 'queuing' || refetch.phase === 'running';
+  const busy =
+    refetch.phase === 'queuing' ||
+    refetch.phase === 'running' ||
+    refetch.phase === 'previewing' ||
+    refetch.phase === 'applying';
+  const previewData =
+    refetch.phase === 'preview' || refetch.phase === 'applying' ? refetch.data : null;
+  const previewErrors = previewData?.issues.some((i) => i.level === 'error') ?? false;
   const validUrl = /^https?:\/\/\S+$/i.test(url.trim());
 
   return (
@@ -212,7 +333,8 @@ export default function MangaCorrection({
         <Typography variant="body2" color="text.secondary">
           Find a manga, then either refresh its cover, author and description from its current link,
           or, if a site changed the manga's link, paste any working chapter URL and refetch
-          everything from it. Nothing is saved unless the fetch succeeds.
+          everything from it. Preview a refetch to check the scraped data and where every reader
+          would end up before anything is saved.
         </Typography>
         <Divider sx={{ my: 2 }} />
 
@@ -267,6 +389,9 @@ export default function MangaCorrection({
               {selected.sourceId ?? 'none'} · {selected.chapterCount} chapters · Updated{' '}
               {selected.updateTime}
             </Typography>
+            <Button size="small" sx={{ mt: 0.5, px: 0 }} onClick={() => setDetailsOpen(true)}>
+              View all data
+            </Button>
 
             <Box
               sx={{
@@ -290,11 +415,7 @@ export default function MangaCorrection({
                 <Box component="span" sx={{ color: 'text.secondary' }}>
                   Alternative titles:{' '}
                 </Box>
-                {selected.titles.length > 1 ? (
-                  selected.titles.slice(1).join(' · ')
-                ) : (
-                  <em>none</em>
-                )}
+                {selected.titles.length > 1 ? selected.titles.slice(1).join(' · ') : <em>none</em>}
               </Typography>
               <Typography
                 variant="body2"
@@ -357,10 +478,18 @@ export default function MangaCorrection({
             <Stack direction="row" spacing={1} sx={{ mt: 2, alignItems: 'center' }}>
               <Button
                 variant="contained"
-                onClick={() => startRefetch('url')}
+                onClick={() => startRefetch('preview')}
                 disabled={busy || !validUrl}
               >
-                Refetch from URL
+                Preview refetch
+              </Button>
+              <Button
+                variant="outlined"
+                onClick={() => startRefetch('url')}
+                disabled={busy || !validUrl}
+                title="Scrape and save straight away, without a preview"
+              >
+                Refetch now
               </Button>
               <Button
                 onClick={() => setUrl(selected.firstChapterUrl)}
@@ -376,6 +505,53 @@ export default function MangaCorrection({
                 Refetching from {refetch.site} (job {refetch.jobId}). This can take a few minutes.
               </Alert>
             )}
+            {refetch.phase === 'previewing' && (
+              <Alert severity="info" sx={{ mt: 2 }}>
+                Fetching a preview from {refetch.site} (job {refetch.jobId}). Nothing will be saved
+                until you apply it.
+              </Alert>
+            )}
+            {previewData && (
+              <>
+                <RefetchPreview data={previewData} urlBase={selected.urlBase} />
+                {applyError && (
+                  <Alert severity="error" sx={{ mt: 2 }} onClose={() => setApplyError(null)}>
+                    {applyError}
+                  </Alert>
+                )}
+                <Stack direction="row" spacing={1} sx={{ mt: 2, alignItems: 'center' }}>
+                  <Button
+                    variant="contained"
+                    color={previewErrors || confirmApply ? 'error' : 'primary'}
+                    disabled={refetch.phase === 'applying'}
+                    onClick={() => {
+                      // Problems found: take a second click
+                      if (previewErrors && !confirmApply) return setConfirmApply(true);
+                      applyPreview();
+                    }}
+                  >
+                    {refetch.phase === 'applying'
+                      ? 'Saving…'
+                      : previewErrors
+                        ? confirmApply
+                          ? 'Confirm: save despite errors'
+                          : 'Apply anyway'
+                        : 'Apply'}
+                  </Button>
+                  <Button
+                    disabled={refetch.phase === 'applying'}
+                    onClick={() => {
+                      pollToken.current++;
+                      setApplyError(null);
+                      setRefetch({ phase: 'idle' });
+                    }}
+                  >
+                    Discard
+                  </Button>
+                  {refetch.phase === 'applying' && <CircularProgress size={20} />}
+                </Stack>
+              </>
+            )}
             {refetch.phase === 'done' && (
               <Alert severity="success" sx={{ mt: 2 }}>
                 {refetch.message}
@@ -389,6 +565,10 @@ export default function MangaCorrection({
           </Box>
         )}
       </CardContent>
+      <MangaDetailsDialog
+        mangaId={detailsOpen && selected ? selected.mangaId : null}
+        onClose={() => setDetailsOpen(false)}
+      />
     </Card>
   );
 }

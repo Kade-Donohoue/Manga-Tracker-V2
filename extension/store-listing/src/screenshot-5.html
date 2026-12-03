@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Supported sites</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1280px; --h: 800px; }
+  .left { position: absolute; left: 80px; top: 0; bottom: 0; width: 500px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+  .left .headline { font-size: 60px; }
+  .sites { position: absolute; right: 80px; top: 150px; width: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .site { height: 92px; padding: 0 24px; border-radius: 16px; background: rgba(15,23,42,.8); border: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
+  .site .mono { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 800 18px 'Bricolage Grotesque', sans-serif; background: rgba(59,130,246,.15); color: var(--blue-2); }
+  .site b { font-size: 19px; font-weight: 600; display: block; }
+  .site small { color: var(--muted); font-size: 13.5px; }
+  .privacy { position: absolute; right: 80px; top: 476px; width: 560px; padding: 24px 26px; border-radius: 16px; border: 1px solid rgba(74,222,128,.25); background: rgba(20,83,45,.18); display: grid; gap: 12px; }
+  .privacy h3 { font-size: 18px; color: #dcfce7; display: flex; gap: 10px; align-items: center; }
+  .privacy p { color: var(--soft); font-size: 15.5px; line-height: 1.55; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="left">
+    <div class="eyebrow">Works where you read</div>
+    <h1 class="headline">Six sites.<br><span class="accent">One reading list.</span></h1>
+    <p class="lede">Start a series on one site and pick it up on another. Everything lands in the same Tomari list, along with your reading stats.</p>
+  </div>
+  <div class="sites">
+    <div class="site"><span class="mono">A</span><div><b>Asura Scans</b><small>asurascans.com</small></div></div>
+    <div class="site"><span class="mono">C</span><div><b>Comix</b><small>comix.to</small></div></div>
+    <div class="site"><span class="mono">MD</span><div><b>MangaDex</b><small>mangadex.org</small></div></div>
+    <div class="site"><span class="mono">M·</span><div><b>MangaDot</b><small>mangadot.net</small></div></div>
+    <div class="site"><span class="mono">MF</span><div><b>MangaFire</b><small>mangafire.to</small></div></div>
+    <div class="site"><span class="mono">MN</span><div><b>MangaNato</b><small>manganato.gg</small></div></div>
+  </div>
+  <div class="privacy">
+    <h3>🔒 Asks for as little as possible</h3>
+    <p>Tomari only runs on the sites above and your Tomari account. It uses browser storage for its settings and nothing else: no browsing history, no access to other sites.</p>
+  </div>
+</div></body></html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Small promo tile</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 440px; --h: 280px; }
+  .stage { display: flex; align-items: center; gap: 22px; padding: 0 30px; }
+  .logo { width: 128px; height: 128px; border-radius: 26px; background: #fff; padding: 10px; flex: none; box-shadow: 0 16px 40px rgba(0,0,0,.5); position: relative; z-index: 1; }
+  .logo img { width: 100%; height: 100%; }
+  .t { position: relative; z-index: 1; display: grid; gap: 10px; }
+  .t .headline { font-size: 40px; }
+  .t p { color: var(--soft); font-size: 15px; line-height: 1.4; }
+  .t .pill { justify-self: start; margin-top: 4px; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="logo"><img src="icon.png" alt=""></div>
+  <div class="t">
+    <div class="headline">Tomari</div>
+    <p>Your manga progress,<br>saved as you read.</p>
+    <div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div>
+  </div>
+</div></body></html>

@@ -1,0 +1,86 @@
+/* "Ink & paper": manga page look. Cream paper, black ink, hard offset shadows, red accent.
+   Loaded after each page's own styles via ?theme=ink. The extension UI itself stays as it is. */
+:root {
+  --paper: #f4efe3;
+  --ink-black: #111;
+  --red: #e0312b;
+  --text: #111;
+  --soft: #3f3a33;
+  --muted: #5b554c;
+  --line: #111;
+}
+
+body { background: var(--paper); }
+
+.stage {
+  background:
+    repeating-conic-gradient(from 0deg at 108% -12%, rgba(17,17,17,.07) 0deg 1.4deg, transparent 1.4deg 6deg),
+    var(--paper);
+}
+/* panel frame around the whole image */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 18px;
+  border: 4px solid var(--ink-black);
+  pointer-events: none;
+  z-index: 10;
+}
+.stage::before {
+  background-image: radial-gradient(rgba(17,17,17,.28) 1.3px, transparent 1.7px);
+  background-size: 8px 8px;
+  -webkit-mask-image: linear-gradient(200deg, transparent 45%, #000 100%);
+  mask-image: linear-gradient(200deg, transparent 45%, #000 100%);
+}
+
+.headline { color: var(--ink-black); }
+.accent {
+  color: #fff;
+  background: var(--ink-black);
+  padding: 0 .14em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.eyebrow { color: var(--red); }
+.lede { color: var(--soft); }
+
+.browser {
+  border: 4px solid var(--ink-black);
+  border-radius: 6px;
+  box-shadow: 12px 12px 0 var(--ink-black);
+}
+.popup { box-shadow: 12px 12px 0 var(--ink-black); border: 3px solid var(--ink-black); }
+.pop-wrap::before { display: none; }
+.glow { display: none; }
+
+/* screenshot 1 steps */
+.steps div { color: var(--soft); }
+.steps span { background: var(--red); color: #fff; }
+
+/* screenshot 2 option cards, screenshot 4 state cards, screenshot 5 sites */
+.opts div, .card, .site {
+  background: #fffdf7;
+  border: 3px solid var(--ink-black);
+  border-radius: 6px;
+  box-shadow: 6px 6px 0 var(--ink-black);
+  color: var(--soft);
+}
+.card h3, .site b, .opts b { color: var(--ink-black); }
+.card p, .site small { color: var(--muted); }
+.site .mono { background: var(--ink-black); color: #fff; border-radius: 4px; }
+.privacy {
+  background: #fffdf7;
+  border: 3px solid var(--ink-black);
+  border-left: 12px solid var(--red);
+  border-radius: 6px;
+  box-shadow: 6px 6px 0 var(--ink-black);
+}
+.privacy h3 { color: var(--ink-black); }
+.privacy p { color: var(--soft); }
+
+/* promo tiles */
+.logo, .brand .logo { border: 3px solid var(--ink-black); box-shadow: 6px 6px 0 var(--ink-black); border-radius: 8px; }
+.t p { color: var(--soft); }
+
+/* keep the mock browser's own text light */
+.url b { color: #cbd5e1; }

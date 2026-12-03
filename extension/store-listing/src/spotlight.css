@@ -1,0 +1,23 @@
+/* "Spotlight": centered headline on top, one large piece of UI below, bright blue backdrop. */
+:root { --w: 1280px; --h: 800px; }
+.stage {
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 110%, rgba(96,165,250,.55), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 50% -10%, rgba(30,64,175,.6), transparent 70%),
+    linear-gradient(180deg, #0b1533 0%, #13307a 100%);
+}
+.stage::before {
+  background-image: radial-gradient(rgba(255,255,255,.13) 1.2px, transparent 1.6px);
+  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 100%, #000, transparent);
+  mask-image: radial-gradient(ellipse 60% 55% at 50% 100%, #000, transparent);
+}
+.top { position: absolute; left: 0; right: 0; top: 64px; text-align: center; display: grid; gap: 16px; justify-items: center; z-index: 4; }
+.top .headline { font-size: 58px; }
+.top .lede { font-size: 20px; max-width: 760px; color: #dbe5ff; }
+.accent { color: #93c5fd; }
+.eyebrow { color: #93c5fd; }
+.eyebrow::after { content: ''; width: 28px; height: 2px; background: currentColor; }
+.center { position: absolute; left: 50%; transform: translateX(-50%); }
+.flow { display: flex; align-items: center; gap: 18px; }
+.flow .arrow { color: #93c5fd; font-size: 28px; opacity: .8; }
+.caption { color: #bfd2ff; font-size: 15px; text-align: center; margin-top: 18px; }

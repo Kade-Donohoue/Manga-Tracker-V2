@@ -14,6 +14,8 @@ import {
 } from '@mui/material';
 import { adminApi } from './adminApi';
 import { siteNameForUrl } from '../../supportedSites';
+import MangaDetailsDialog, { MangaLink } from './MangaDetailsDialog';
+import MergeCompareDialog from './MergeCompareDialog';
 
 interface DuplicateManga {
   mangaId: string;
@@ -40,8 +42,14 @@ interface HealthReport {
 
 type Feedback = { severity: 'success' | 'error'; text: string } | null;
 
-/** Checks for data problems seen in practice, each with a fix. */
-export default function DataHealth() {
+/** Checks for data problems seen in practice, each with a fix. Click a manga to see all its data. */
+export default function DataHealth({
+  onOpenInEditor,
+}: {
+  /** Open a manga in Manga Tools (to refetch it) */
+  onOpenInEditor?: (mangaId: string) => void;
+}) {
+  const [detailsId, setDetailsId] = React.useState<string | null>(null);
   const [report, setReport] = React.useState<HealthReport | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -113,7 +121,11 @@ export default function DataHealth() {
                   variant="outlined"
                   disabled={busy !== null}
                   onClick={() =>
-                    fix('ceilings', '/dataHealth/fixStatCeilings', (r) => `Updated ${r.fixed} manga.`)
+                    fix(
+                      'ceilings',
+                      '/dataHealth/fixStatCeilings',
+                      (r) => `Updated ${r.fixed} manga.`
+                    )
                   }
                 >
                   Recalculate all
@@ -121,7 +133,11 @@ export default function DataHealth() {
               }
             >
               {report.statCeilings.slice(0, 50).map((m) => (
-                <Row key={m.mangaId} primary={m.mangaName} secondary={`${m.stored} → ${m.ceiling}`} />
+                <Row
+                  key={m.mangaId}
+                  primary={<MangaLink name={m.mangaName} onOpen={() => setDetailsId(m.mangaId)} />}
+                  secondary={`${m.stored} → ${m.ceiling}`}
+                />
               ))}
               <More shown={50} total={report.statCeilings.length} />
             </Section>
@@ -150,7 +166,7 @@ export default function DataHealth() {
               {report.positionsPastEnd.slice(0, 50).map((p) => (
                 <Row
                   key={p.userID + p.mangaId}
-                  primary={p.mangaName}
+                  primary={<MangaLink name={p.mangaName} onOpen={() => setDetailsId(p.mangaId)} />}
                   secondary={`${p.userName ?? p.userID}: position ${p.currentIndex + 1} of ${p.chapterCount}`}
                 />
               ))}
@@ -168,6 +184,7 @@ export default function DataHealth() {
                     key={group.map((m) => m.mangaId).join()}
                     group={group}
                     disabled={busy !== null}
+                    onOpenDetails={setDetailsId}
                     onMerge={async (keep, remove) => {
                       setBusy('merge');
                       setFeedback(null);
@@ -199,6 +216,24 @@ export default function DataHealth() {
           </Stack>
         )}
       </CardContent>
+      <MangaDetailsDialog
+        mangaId={detailsId}
+        onClose={() => setDetailsId(null)}
+        actions={
+          onOpenInEditor
+            ? (d) => (
+                <Button
+                  onClick={() => {
+                    setDetailsId(null);
+                    onOpenInEditor(d.manga.mangaId);
+                  }}
+                >
+                  Open in Manga Tools
+                </Button>
+              )
+            : undefined
+        }
+      />
     </Card>
   );
 }
@@ -240,7 +275,7 @@ function Section({
   );
 }
 
-function Row({ primary, secondary }: { primary: string; secondary: string }) {
+function Row({ primary, secondary }: { primary: React.ReactNode; secondary: string }) {
   return (
     <Box sx={{ display: 'flex', gap: 1, py: 0.25, typography: 'body2', flexWrap: 'wrap' }}>
       <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{primary}</Box>
@@ -262,9 +297,11 @@ function DuplicateGroup({
   group,
   disabled,
   onMerge,
+  onOpenDetails,
 }: {
   group: DuplicateManga[];
   disabled: boolean;
+  onOpenDetails: (mangaId: string) => void;
   onMerge: (keepId: string, removeId: string) => Promise<void>;
 }) {
   // Default to keeping the one most readers use, then the most recently updated
@@ -274,6 +311,8 @@ function DuplicateGroup({
   const [keepId, setKeepId] = React.useState(preferred.mangaId);
   // Merging deletes a manga, so it takes a second click
   const [confirming, setConfirming] = React.useState<string | null>(null);
+  // The one being compared with the kept one
+  const [comparing, setComparing] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!confirming) return;
@@ -301,7 +340,7 @@ function DuplicateGroup({
           />
           <Box sx={{ flex: 1, minWidth: 180 }}>
             <Typography variant="body2" sx={{ fontWeight: 500 }}>
-              {m.mangaName}
+              <MangaLink name={m.mangaName} onOpen={() => onOpenDetails(m.mangaId)} />
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
               {siteNameForUrl(m.urlBase)} · {m.chapterCount} chapters · {m.readers} readers ·
@@ -311,22 +350,42 @@ function DuplicateGroup({
           {m.mangaId === keepId ? (
             <Chip size="small" label="Keep" color="primary" variant="outlined" />
           ) : (
-            <Button
-              size="small"
-              color={confirming === m.mangaId ? 'error' : 'primary'}
-              variant={confirming === m.mangaId ? 'contained' : 'outlined'}
-              disabled={disabled}
-              onClick={() => {
-                if (confirming !== m.mangaId) return setConfirming(m.mangaId);
-                setConfirming(null);
-                onMerge(keep.mangaId, m.mangaId);
-              }}
-            >
-              {confirming === m.mangaId ? 'Confirm: delete this one' : 'Merge into kept'}
-            </Button>
+            <>
+              <Button size="small" onClick={() => setComparing(m.mangaId)}>
+                Compare
+              </Button>
+              <Button
+                size="small"
+                color={confirming === m.mangaId ? 'error' : 'primary'}
+                variant={confirming === m.mangaId ? 'contained' : 'outlined'}
+                disabled={disabled}
+                onClick={() => {
+                  if (confirming !== m.mangaId) return setConfirming(m.mangaId);
+                  setConfirming(null);
+                  onMerge(keep.mangaId, m.mangaId);
+                }}
+              >
+                {confirming === m.mangaId ? 'Confirm: delete this one' : 'Merge into kept'}
+              </Button>
+            </>
           )}
         </Box>
       ))}
+      <MergeCompareDialog
+        pair={comparing ? { keepId, removeId: comparing } : null}
+        onClose={() => setComparing(null)}
+        onSwap={() => {
+          setKeepId(comparing!);
+          setComparing(keepId);
+          setConfirming(null);
+        }}
+        onMerge={() => {
+          const removeId = comparing!;
+          setComparing(null);
+          onMerge(keepId, removeId);
+        }}
+        disabled={disabled}
+      />
     </Box>
   );
 }

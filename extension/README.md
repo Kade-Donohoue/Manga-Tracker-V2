@@ -118,6 +118,8 @@ Plasmo generates the browser manifest from `package.json` and the entrypoint con
 | `pnpm build:all` | Clean, then build both targets |
 | `pnpm build:staging` / `build:all:staging` | Same, against `.env.development` |
 | `pnpm package:chrome` / `package:firefox` / `package:all` | Zip the production builds for the stores |
+| `pnpm package:source` | Zip the source for Mozilla's review: what git tracks, nothing ignored (see [BUILDING.md](BUILDING.md)) |
+| `pnpm release:chrome` | Build, upload to the Chrome Web Store and submit for review; `--status` shows what's live / in review |
 | `pnpm release:firefox` | Build, have Mozilla sign, and publish the self-hosted Firefox add-on (see below) |
 | `pnpm test:sites` | Live check of every site adapter in a real browser (`tests/sites/cases.json`) |
 | `pnpm test:sites:server` | Same, also comparing with [Kumo](../kumo/README.md)'s scrapers (needs `pnpm build` in `kumo/` and Redis) |
@@ -143,18 +145,5 @@ If API requests fail, verify `PLASMO_PUBLIC_BACKEND_URL`, backend CORS/trusted-o
 
 ## Publishing
 
-**Chrome Web Store**: `pnpm build:all && pnpm package:all` (or `pnpm ext:package` from the repo
-root) creates `manga-tracker-extension-chrome.zip` to upload. After the release goes live, set
-`EXTENSION_CHROME_VERSION` in the server's `wrangler.jsonc` so the site's "update available"
-notice knows about it.
-
-**Firefox** is self-hosted (unlisted, signed by Mozilla) rather than on the Add-ons Store. Bump
-`version` in `package.json`, then:
-
-```bash
-AMO_JWT_ISSUER=user:12345:67 AMO_JWT_SECRET=... pnpm release:firefox
-```
-
-This builds, signs, and uploads the `.xpi` and `updates.json` to R2, where installed copies pick
-up the update. Optional: `R2_BUCKET`, `SITE_URL`. A signed version can't be re-signed, so each
-release needs a new version.
+See [RELEASING.md](RELEASING.md): one-time setup, then `pnpm release:firefox` and
+`pnpm release:chrome` for each update.
