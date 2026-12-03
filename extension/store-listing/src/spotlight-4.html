@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Spotlight: status badge</title>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="spotlight.css">
+<style>
+  .top { top: 120px; }
+  .lane { position: absolute; left: 0; right: 0; display: flex; justify-content: center; }
+  .lane.a { top: 400px; }
+  .lane.b { top: 560px; }
+  .flow .pill { zoom: 1.6; }
+  .tag { position: absolute; left: 0; right: 0; text-align: center; color: #bfd2ff; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; }
+  .tag.a { top: 360px; } .tag.b { top: 520px; }
+</style></head>
+<body><div class="stage">
+  <div class="top">
+    <h1 class="headline">Always know <span class="accent">where you stand.</span></h1>
+    <p class="lede">A small badge in the corner of the page shows what Tomari is doing. Click it to shrink it to a dot, or turn it off.</p>
+  </div>
+  <div class="tag a">New series</div>
+  <div class="lane a"><div class="flow">
+    <div class="pill"><span class="dot"></span><span>Watching · not saved</span></div><span class="arrow">→</span>
+    <div class="pill busy"><span class="dot"></span><span>Adding to your list…</span></div><span class="arrow">→</span>
+    <div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div>
+  </div></div>
+  <div class="tag b">Finishing a chapter</div>
+  <div class="lane b"><div class="flow">
+    <div class="pill checking"><span class="dot"></span><span>Checking if tracking…</span></div><span class="arrow">→</span>
+    <div class="pill busy"><span class="dot"></span><span>Saving progress…</span></div><span class="arrow">→</span>
+    <div class="pill read"><span class="dot">✓</span><span>Marked read</span></div>
+  </div></div>
+</div></body></html>

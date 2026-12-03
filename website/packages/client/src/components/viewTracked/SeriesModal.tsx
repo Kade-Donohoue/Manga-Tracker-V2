@@ -1,4 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
+import Fab from '@mui/material/Fab';
+import Zoom from '@mui/material/Zoom';
+import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import { mangaDetails } from '../../types';
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
@@ -79,6 +82,17 @@ const fetchFriendsData = async (
 
 const listScrolls = (list: HTMLElement) => list.scrollHeight > list.clientHeight + 1;
 
+/** The element that actually scrolls the chapter list: the list itself, or the dialog body. */
+function scrollParentOf(list: HTMLElement): HTMLElement | null {
+  if (listScrolls(list)) return list;
+  for (let el = list.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1)
+      return el;
+  }
+  return null;
+}
+
 /** Bring a chapter row to the middle of the list without scrolling the whole dialog when avoidable. */
 function centerInList(list: HTMLElement | null, url: string | undefined) {
   if (!list || !url) return;
@@ -104,12 +118,18 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   onChangeCover,
 }) => {
   const listRef = useRef<HTMLUListElement | null>(null);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  // Banner tabs are see-through over the banner and only go solid once stuck to the top.
+  const tabsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [tabsStuck, setTabsStuck] = useState(false);
   const [bannerLayout] = useUISetting('bannerDetailLayout', false);
   const layout = bannerLayout ? 'banner' : 'classic';
   const [tab, setTab] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [altTitlesExpanded, setAltTitlesExpanded] = useState(false);
   const { data: catOptions } = useUserCategories();
+  const pendingJumpRef = useRef<string | null>(null);
+  const [flashIndex, setFlashIndex] = useState<number | null>(null);
 
   // Start each manga on the overview with a collapsed synopsis.
   useEffect(() => {
@@ -127,11 +147,48 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
 
   const currentChapterUrl = manga ? manga.urlBase + manga.slugList[manga.currentIndex] : '';
 
+  // Show the back-to-top button once the chapter list is scrolled well past its start.
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = () => {
+      const list = listRef.current;
+      const scroller = list && scrollParentOf(list);
+      if (!list || !scroller) return setShowBackToTop(false);
+      const scrolledPast = scroller.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      setShowBackToTop(scrolledPast > 300);
+    };
+    const onScrollAll = () => {
+      onScroll();
+      const sentinel = tabsSentinelRef.current;
+      const scroller = sentinel?.parentElement;
+      setTabsStuck(
+        !!sentinel &&
+          !!scroller &&
+          sentinel.getBoundingClientRect().top < scroller.getBoundingClientRect().top
+      );
+    };
+    onScrollAll();
+    document.addEventListener('scroll', onScrollAll, true);
+    return () => document.removeEventListener('scroll', onScrollAll, true);
+  }, [open, tab, layout, manga?.mangaId]);
+
+  // Briefly highlight a chapter row after jumping to it.
+  useEffect(() => {
+    if (flashIndex == null) return;
+    const timer = setTimeout(() => setFlashIndex(null), 1600);
+    return () => clearTimeout(timer);
+  }, [flashIndex]);
+
   useEffect(() => {
     if (!open || !manga) return;
     const timer = setTimeout(() => {
       const list = listRef.current;
       if (!list) return;
+      if (pendingJumpRef.current) {
+        centerInList(list, pendingJumpRef.current);
+        pendingJumpRef.current = null;
+        return;
+      }
       // Only auto-scroll when it won't move the rest of the dialog: either the list scrolls
       // on its own, or the user is on the dedicated Chapters tab.
       if (listScrolls(list)) centerInList(list, currentChapterUrl);
@@ -170,6 +227,19 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   };
 
   const scrollToChapter = (url: string | undefined) => centerInList(listRef.current, url);
+
+  /** Show a chapter in the list (switching to the Chapters tab if needed) and flash it. */
+  const jumpToChapter = (index: number) => {
+    const url = chapters[index]?.url;
+    if (!url) return;
+    setFlashIndex(index);
+    if (layout === 'banner' && tab !== 1) {
+      pendingJumpRef.current = url;
+      setTab(1);
+    } else {
+      scrollToChapter(url);
+    }
+  };
 
   const isChapterRead = (chapterKey: number) => chapterKey <= manga.currentIndex;
 
@@ -416,13 +486,42 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     </AvatarGroup>
   );
 
+  // Furthest-ahead friends first.
+  const sortedFriends = [...(friends.data ?? [])].sort((a, b) => b.currentIndex - a.currentIndex);
+  const friendAvatarUrl = (friend: { userID: string; avatarUrl: string }) =>
+    friend.avatarUrl ?? `https://api.dicebear.com/7.x/thumbs/svg?seed=${friend.userID}`;
+
   const friendsRow =
     friendCount > 0 ? (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        {friendAvatars(friends.data, 26, 6)}
-        <Typography variant="body2" color="text.secondary">
+      <Box sx={{ mb: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 0.75 }}>
           {friendCount === 1 ? '1 friend reading' : `${friendCount} friends reading`}
         </Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {sortedFriends.map((friend) => {
+            const chapterText = manga.chapterTextList[friend.currentIndex];
+            return (
+              <Tooltip
+                key={friend.userID}
+                title={chapterText ? 'Jump to their chapter' : 'Not started yet'}
+              >
+                <Chip
+                  avatar={<Avatar alt={friend.userName} src={friendAvatarUrl(friend)} />}
+                  label={
+                    <>
+                      {friend.userName}
+                      <Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>
+                        {chapterText ? `Ch. ${chapterText}` : '—'}
+                      </Box>
+                    </>
+                  }
+                  variant="outlined"
+                  onClick={chapterText ? () => jumpToChapter(friend.currentIndex) : undefined}
+                />
+              </Tooltip>
+            );
+          })}
+        </Box>
       </Box>
     ) : null;
 
@@ -438,7 +537,11 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
         <Button size="small" onClick={() => scrollToChapter(chapters.at(-1)?.url)}>
           Latest
         </Button>
+        <Button size="small" onClick={() => scrollToChapter(chapters[0]?.url)}>
+          First
+        </Button>
       </Box>
+      {friendsRow}
       <Typography variant="caption" color="text.secondary">
         Click to open a chapter. Right-click to mark read up to it.
       </Typography>
@@ -468,7 +571,17 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
               onContextMenu={(e) => handleChapterContextMenu(e, chapter.key)}
               data-url={chapter.url}
               selected={isCurrent}
-              sx={{ borderRadius: 1, gap: 1 }}
+              sx={{
+                borderRadius: 1,
+                gap: 1,
+                transition: 'background-color 0.4s ease',
+                ...(flashIndex === chapter.key && {
+                  bgcolor: 'action.focus',
+                  outline: '2px solid',
+                  outlineColor: 'primary.main',
+                  outlineOffset: -2,
+                }),
+              }}
             >
               <ListItemText
                 primary={`Chapter ${chapter.title}`}
@@ -491,6 +604,40 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
             </ListItemButton>
           );
         })}
+        {/* Zero-height sticky row: the button floats at the bottom of whatever is scrolling. */}
+        <Box
+          component="li"
+          aria-hidden={!showBackToTop}
+          sx={{ position: 'sticky', bottom: 8, height: 0, listStyle: 'none', zIndex: 1 }}
+        >
+          <Zoom in={showBackToTop}>
+            <Fab
+              variant="extended"
+              size="small"
+              color="primary"
+              aria-label="Back to top"
+              onClick={() => {
+                const list = listRef.current;
+                if (list) scrollParentOf(list)?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              sx={{
+                position: 'absolute',
+                left: '50%',
+                bottom: 0,
+                translate: '-50% 0',
+                height: 30,
+                minHeight: 30,
+                px: 1.5,
+                gap: 0.5,
+                opacity: 0.9,
+                boxShadow: 3,
+              }}
+            >
+              <KeyboardArrowUpIcon fontSize="small" />
+              Top
+            </Fab>
+          </Zoom>
+        </Box>
       </List>
 
       <Menu
@@ -540,7 +687,8 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
   /* ---------- Banner layout ---------- */
   if (layout === 'banner') {
     const banner = (
-      <Box sx={{ position: 'relative', overflow: 'hidden' }}>
+      // Extends under the tabs (pb/-mb = tab height) so they sit on the banner's fade.
+      <Box sx={{ position: 'relative', overflow: 'hidden', pb: '49px', mb: '-49px' }}>
         {/* blurred cover backdrop */}
         <Box
           aria-hidden
@@ -573,7 +721,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
             pb: 2,
           }}
         >
-          {cover({ xs: 104, sm: 150 })}
+          {cover({ xs: 120, sm: 180 })}
           <Box sx={{ flex: 1, minWidth: 0, pb: 0.5 }}>
             {category && (
               <Chip
@@ -623,16 +771,34 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
             )}
           </Box>
         </Box>
+      </Box>
+    );
 
+    const header = (
+      <>
+        {banner}
+        <div ref={tabsSentinelRef} />
         <Tabs
           value={tab}
           onChange={(_, v) => setTab(v)}
-          sx={{ position: 'relative', px: 2, borderBottom: 1, borderColor: 'divider' }}
+          sx={{
+            position: 'sticky',
+            top: 0,
+            zIndex: 2,
+            px: 2,
+            pr: 8, // keep clear of the close button once stuck
+            borderBottom: 1,
+            borderColor: 'divider',
+            transition: 'background-color 0.2s ease',
+            ...(tabsStuck
+              ? { bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' }
+              : { bgcolor: 'transparent' }),
+          }}
         >
           <Tab label="Overview" />
           <Tab label={`Chapters (${chapters.length})`} />
         </Tabs>
-      </Box>
+      </>
     );
 
     return (
@@ -641,7 +807,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
         onClose={onUnsetManga}
         maxWidth="md"
         title={displayTitle}
-        header={banner}
+        header={header}
         actions={footer}
       >
         {tab === 0 ? (
@@ -676,7 +842,38 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
               <InfoStat label="Read" value={reading.read} />
               <InfoStat label="Chapters" value={chapters.length} />
               <InfoStat label="Unread" value={unread} />
-              <InfoStat label="Friends" value={friendCount} />
+              <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                <InfoStat label="Friends" value={friendCount} />
+                {friendCount > 0 && (
+                  <AvatarGroup
+                    max={4}
+                    sx={{
+                      ml: 'auto',
+                      '& .MuiAvatar-root': { width: 28, height: 28, fontSize: 12 },
+                    }}
+                  >
+                    {sortedFriends.map((friend) => {
+                      const chapterText = manga.chapterTextList[friend.currentIndex];
+                      return (
+                        <Tooltip
+                          key={friend.userID}
+                          title={`${friend.userName} · ${chapterText ? `Ch. ${chapterText}` : 'Not started'}`}
+                        >
+                          <Avatar
+                            component="button"
+                            alt={friend.userName}
+                            src={friendAvatarUrl(friend)}
+                            onClick={() =>
+                              chapterText ? jumpToChapter(friend.currentIndex) : setTab(1)
+                            }
+                            sx={{ p: 0, cursor: 'pointer' }}
+                          />
+                        </Tooltip>
+                      );
+                    })}
+                  </AvatarGroup>
+                )}
+              </Box>
             </Box>
 
             {descriptionBlock && (
@@ -688,7 +885,6 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
               </Box>
             )}
             {detailsBlock}
-            {friendsRow}
           </>
         ) : (
           chapterList(undefined)
@@ -725,7 +921,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     >
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 3 }}>
         <Box sx={{ alignSelf: { xs: 'center', sm: 'flex-start' } }}>
-          {cover({ xs: 160, sm: 200 })}
+          {cover({ xs: 180, sm: 230 })}
         </Box>
 
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -736,7 +932,6 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
           </Box>
           {descriptionBlock}
           {detailsBlock}
-          {friendsRow}
         </Box>
       </Box>
 

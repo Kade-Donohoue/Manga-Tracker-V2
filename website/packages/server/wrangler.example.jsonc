@@ -64,6 +64,9 @@
         // 5% of normal requests; raise it if traffic is low, lower it if near the daily cap
         "LOG_SAMPLE_RATE": "0.05",
         "LOG_SLOW_MS": "2000"
+        // Chrome Web Store version of the extension, for the site's "update available" notice.
+        // Set it once a store release is live (Firefox's is read from R2 on its own):
+        // ,"EXTENSION_CHROME_VERSION": "1.1.1"
       },
       "d1_databases": [
         {

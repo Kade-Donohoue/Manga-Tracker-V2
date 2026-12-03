@@ -225,6 +225,11 @@ export type RefetchRequest = {
   /** Stored covers as "index:hash" pairs, so a refetched cover that's new is kept as a new one */
   coverHashes?: string | null;
   specialFetchData?: any;
+  /**
+   * Scrape only: hold the result instead of saving it, so the admin can check it first. The
+   * job's result then carries the scraped data; applyRefetchPreview saves it.
+   */
+  preview?: boolean;
 };
 
 /**
@@ -245,9 +250,15 @@ export async function refetchManga(req: RefetchRequest) {
 
   const site = siteResult.site;
   const flow = await flowProducer.add({
-    name: `Admin Refetch: ${req.mangaName || req.mangaId}`,
+    name: `Admin Refetch${req.preview ? ' (preview)' : ''}: ${req.mangaName || req.mangaId}`,
     queueName: 'auto-update',
-    data: { total: 1, force: true, updateStaticValues: true, mangaId: req.mangaId },
+    data: {
+      total: 1,
+      force: true,
+      updateStaticValues: true,
+      mangaId: req.mangaId,
+      preview: req.preview === true,
+    },
     opts: UPDATE_RUN_RETENTION,
     children: [
       {
@@ -278,7 +289,7 @@ export async function refetchManga(req: RefetchRequest) {
     ],
   });
 
-  return { ok: true as const, jobId: flow.job.id as string, site: site.name };
+  return { ok: true as const, jobId: flow.job.id as string, site: site.name, preview: req.preview === true };
 }
 
 /** State of a refetch started with refetchManga. */
@@ -290,6 +301,134 @@ export async function getRefetchStatus(jobId: string) {
   if (state === 'completed') return { state, result: job.returnvalue };
   if (state === 'failed') return { state, error: job.failedReason || 'Refetch failed' };
   return { state: 'processing' as const, detail: state };
+}
+
+// ---- Saving to the website (auto updates, refetches and applied previews) --------------------
+
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** POST an update body (JSON, gzipped when GZIP_UPDATE_BODY) to the website's updateManga. */
+function postUpdate(body: string | Buffer) {
+  return fetchWithTimeout(`${settings.website.url}/api/serverReq/data/updateManga`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(GZIP_UPDATE_BODY && { 'Content-Encoding': 'gzip' }),
+      'x-api-key': settings.website.apiKey,
+    },
+    body: body as BodyInit,
+  });
+}
+
+/** Upload one cover; returns why it failed, or null when saved. */
+async function uploadCover(
+  mangaId: string,
+  img: { image: Buffer; index: number; hash: string }
+): Promise<string | null> {
+  try {
+    const resp = await fetchWithTimeout(`${settings.website.url}/api/serverReq/data/saveCoverImage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': settings.website.apiKey },
+      body: JSON.stringify({
+        // base64: a JSON-encoded Buffer is a number array several times the size
+        img: img.image.toString('base64'),
+        index: img.index,
+        mangaId,
+        hash: img.hash,
+      }),
+    });
+    return resp.ok ? null : `${resp.status} ${resp.statusText}`;
+  } catch (err) {
+    logger.warn(`Cover upload failed for ${mangaId} (index ${img.index}):`, err);
+    return String((err as Error)?.message ?? err);
+  }
+}
+
+// ---- Refetch previews ----------------------------------------------------------------------------
+
+/** How long a previewed refetch can still be applied */
+const PREVIEW_TTL_S = 60 * 60;
+const previewKey = (jobId: string) => `refetchPreview:${jobId}`;
+
+/** A previewed refetch, held in Redis until applied: the updateManga body and its new covers. */
+type HeldRefetch = {
+  body: string;
+  images: { mangaId: string; index: number; hash: string; image: string }[];
+};
+
+export type ApplyResult =
+  | {
+      ok: true;
+      server: {
+        chaptersWritten?: number;
+        newChapters?: number;
+        chapterConflicts?: string[];
+        sourceIdConflicts?: { mangaId: string; mangaName: string; wanted: string; kept: string }[];
+        missing?: string[];
+      };
+      savedImageCount: number;
+      failedImageCount: number;
+    }
+  | { ok: false; status: 404 | 502; error: string };
+
+/**
+ * Save a refetch previewed with refetchManga({ preview: true }): exactly what was scraped, with no
+ * second scrape. A preview applies once; if the website refuses it, it can be applied again.
+ */
+export async function applyRefetchPreview(jobId: string): Promise<ApplyResult> {
+  const key = previewKey(jobId);
+  const raw = await connection.getdel(key);
+  if (!raw) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'This preview has expired or was already applied; preview the refetch again',
+    };
+  }
+  const held = JSON.parse(raw) as HeldRefetch;
+
+  let resp: Response;
+  try {
+    resp = await postUpdate(GZIP_UPDATE_BODY ? gzipSync(held.body) : held.body);
+  } catch (err) {
+    await connection.set(key, raw, 'EX', PREVIEW_TTL_S);
+    return { ok: false, status: 502, error: `The website is unreachable: ${(err as Error).message}` };
+  }
+  if (!resp.ok) {
+    await connection.set(key, raw, 'EX', PREVIEW_TTL_S);
+    const text = await resp.text();
+    let reason = text.slice(0, 300);
+    try {
+      const parsed = JSON.parse(text) as { cause?: string; message?: string };
+      reason = parsed.cause || parsed.message?.slice(0, 300) || reason;
+    } catch {}
+    logger.error(`Applying refetch preview ${jobId} failed (${resp.status}):`, reason);
+    return { ok: false, status: 502, error: `Saving failed (${resp.status}): ${reason}` };
+  }
+  const server = (await resp.json().catch(() => ({}))) as Extract<ApplyResult, { ok: true }>['server'];
+
+  let savedImageCount = 0;
+  let failedImageCount = 0;
+  for (const img of held.images) {
+    const failure = await uploadCover(img.mangaId, {
+      image: Buffer.from(img.image, 'base64'),
+      index: img.index,
+      hash: img.hash,
+    });
+    if (failure) failedImageCount++;
+    else savedImageCount++;
+  }
+
+  logger.info(`Refetch preview ${jobId} applied (${savedImageCount} covers saved)`);
+  return { ok: true, server, savedImageCount, failedImageCount };
 }
 
 type RunStart = { ok: true; runId: string; total: number } | { ok: false; error: string };
@@ -443,20 +582,6 @@ registerWorker(new Worker(
         timestamp: Date.now(),
         elapsedMs: Date.now() - startTime,
       });
-    };
-
-    const fetchWithTimeout = async (url: string, options: any = {}, timeoutMs = 15000) => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-      try {
-        return await fetch(url, {
-          ...options,
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
     };
 
     await log(`Batch started: ${job.data.total} manga`);
@@ -644,33 +769,49 @@ registerWorker(new Worker(
       progress: 30,
     });
 
-    /*
-     * Send update data
-     */
-    await log(`Sending ${updatesWithNewChapters.length} manga updates to server...`);
-
     const json = JSON.stringify({
       newData: updatesWithNewChapters,
       chaptersChecked,
       updateStaticValues: job.data.updateStaticValues ?? settings.autoUpdate.updateSourceIds,
     });
+
+    // Admin preview: hold everything for applyRefetchPreview and report what was scraped
+    if (job.data.preview === true) {
+      const held: HeldRefetch = {
+        body: json,
+        images: imageData.flatMap((m) =>
+          m.images.map((img) => ({
+            mangaId: m.mangaId,
+            index: img.index,
+            hash: img.hash,
+            image: img.image.toString('base64'),
+          }))
+        ),
+      };
+      await connection.set(previewKey(job.id!), JSON.stringify(held), 'EX', PREVIEW_TTL_S);
+      await log(
+        `Preview held for ${PREVIEW_TTL_S / 60} minutes: ${held.images.length} new covers, nothing saved`
+      );
+      await updateProgress({ stage: 'done', progress: 100 });
+      return {
+        preview: true,
+        manga: updatesWithNewChapters[0] ?? null,
+        newCovers: held.images.map((img) => img.index),
+        unchangedCovers,
+        expiresAt: Date.now() + PREVIEW_TTL_S * 1000,
+      };
+    }
+
+    /*
+     * Send update data
+     */
+    await log(`Sending ${updatesWithNewChapters.length} manga updates to server...`);
     const body = GZIP_UPDATE_BODY ? gzipSync(json) : json;
     await log(
       `Update body: ${json.length} bytes` + (GZIP_UPDATE_BODY ? `, ${body.length} gzipped` : '')
     );
 
-    const resp = await fetchWithTimeout(
-      `${settings.website.url}/api/serverReq/data/updateManga`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(GZIP_UPDATE_BODY && { 'Content-Encoding': 'gzip' }),
-          'x-api-key': settings.website.apiKey,
-        },
-        body,
-      }
-    );
+    const resp = await postUpdate(body);
 
     // Set when saving to the database fails; the job still uploads covers, then fails with this
     let saveError: string | null = null;
@@ -796,47 +937,12 @@ registerWorker(new Worker(
 
       await Promise.all(
         batch.map(async ({ mangaId, img }) => {
-          try {
-            const controller = new AbortController();
-
-            const timeout = setTimeout(() => controller.abort(), 15000);
-
-            const resp = await fetch(
-              `${settings.website.url}/api/serverReq/data/saveCoverImage`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-api-key': settings.website.apiKey,
-                },
-                body: JSON.stringify({
-                  // base64: a JSON-encoded Buffer is a number array several times the size
-                  img: img.image.toString('base64'),
-                  index: img.index,
-                  mangaId,
-                  hash: img.hash,
-                }),
-                signal: controller.signal,
-              }
-            );
-
-            clearTimeout(timeout);
-
-            if (!resp.ok) {
-              failedImageCount++;
-
-              await log(
-                `Image upload failed for manga ${mangaId}, index ${img.index}: ${resp.status} ${resp.statusText}`
-              );
-            } else {
-              savedImageCount++;
-            }
-          } catch (err) {
+          const failure = await uploadCover(mangaId, img);
+          if (failure) {
             failedImageCount++;
-
-            await log(`Image upload exception for manga ${mangaId}, index ${img.index}`);
-
-            logger.warn(`Cover upload failed for ${mangaId} (index ${img.index}):`, err);
+            await log(`Image upload failed for manga ${mangaId}, index ${img.index}: ${failure}`);
+          } else {
+            savedImageCount++;
           }
 
           processedImages++;

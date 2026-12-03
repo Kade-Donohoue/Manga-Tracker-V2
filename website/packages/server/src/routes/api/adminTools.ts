@@ -7,6 +7,7 @@ import {
   mangaStats,
   recommendations,
   user,
+  userCategories,
   userData,
   userRequests,
   userStats,
@@ -16,6 +17,7 @@ import type { AppBindings } from '@/lib/types';
 import { getLog } from '@/lib/logger';
 import { kumoFetch } from '@/lib/kumo';
 import { parseList, remapReadIndex, statChapterCeiling } from '@/mangaMetadata';
+import type { ChapterUpdate } from '@/schemas/zodSchemas';
 import { chunkArray } from '@/utils';
 
 type Db = ReturnType<typeof createDb>;
@@ -35,7 +37,9 @@ export async function startRefetch(
   env: Environment,
   db: Db,
   mangaId: string,
-  url?: string | null
+  url?: string | null,
+  /** Scrape without saving; see /refetchPreview and /refetchApply */
+  preview = false
 ): Promise<RefetchStart> {
   const manga = await db
     .select({
@@ -45,7 +49,9 @@ export async function startRefetch(
       chapterHash: mangaData.chapterHash,
       specialFetchData: mangaData.specialFetchData,
       // "index:hash" pairs: a refetched cover that's new is kept as a new index (see getAllManga)
-      coverHashes: sql<string | null>`(SELECT GROUP_CONCAT(${coverImages.coverIndex} || ':' || COALESCE(${coverImages.hash}, ''))
+      coverHashes: sql<
+        string | null
+      >`(SELECT GROUP_CONCAT(${coverImages.coverIndex} || ':' || COALESCE(${coverImages.hash}, ''))
         FROM ${coverImages} WHERE ${coverImages.mangaId} = ${mangaData.mangaId})`,
     })
     .from(mangaData)
@@ -81,6 +87,7 @@ export async function startRefetch(
         oldChapterHash: manga.chapterHash,
         coverHashes: manga.coverHashes,
         specialFetchData: manga.specialFetchData,
+        preview,
       }),
     });
   } catch (err) {
@@ -103,13 +110,26 @@ export async function startRefetch(
       message: body?.message || `Scraping server error ${resp.status}`,
     };
   }
-  getLog().keep('refetchStarted').set({ mangaId, refetchJobId: body.jobId, site: body.site });
+  if (preview && body.preview !== true) {
+    // Kumo from before previews ignores the flag and saves as usual
+    getLog().warn('Scraping server does not support refetch previews', { mangaId });
+    return {
+      ok: false,
+      status: 502,
+      message:
+        'The scraping server is out of date and ignored the preview: this refetch is being saved ' +
+        `normally (job ${body.jobId}). Update Kumo to use previews.`,
+    };
+  }
+  getLog()
+    .keep('refetchStarted')
+    .set({ mangaId, refetchJobId: body.jobId, site: body.site, refetchPreview: preview });
   return { ok: true, jobId: body.jobId, site: body.site, url: target };
 }
 
 export type RefetchStatus = {
   state: 'completed' | 'failed' | 'processing' | 'unknown';
-  result?: { savedImageCount?: number; failedImageCount?: number };
+  result?: { savedImageCount?: number; failedImageCount?: number } & Partial<PreviewResult>;
   error?: string;
   detail?: string;
 };
@@ -130,11 +150,463 @@ function describeRefetchResult(result: RefetchStatus['result']) {
   );
 }
 
+// ---- Refetch previews ----------------------------------------------------------------------------
+
+/** What Kumo returns for a refetch started with preview: the updateManga entry it would send. */
+type PreviewResult = {
+  preview: true;
+  manga: {
+    mangaId: string;
+    mangaName: string;
+    urlBase: string;
+    source: string;
+    sourceId: string;
+    specialFetchData?: unknown;
+    authors?: string[];
+    author?: string;
+    titles?: string[];
+    description?: string;
+    chapters?: ChapterUpdate;
+    slugList?: string;
+    chapterTextList?: string;
+  } | null;
+  /** Cover indexes a new cover would be saved at (empty: the site's cover is already stored) */
+  newCovers: number[];
+  unchangedCovers: number;
+  expiresAt: number;
+};
+
+type Issue = { level: 'error' | 'warning' | 'info'; text: string };
+
+const isPlaceholderText = (value: string | null | undefined) =>
+  !value?.trim() ||
+  ['unknown', 'unknown author', 'no description available'].includes(value.trim().toLowerCase());
+
+/** Chapter texts match when they're the same number ("12" vs "12.0") or the same text. */
+const sameChapter = (a: string | null | undefined, b: string | null | undefined) => {
+  if (a == null || b == null) return false;
+  const x = parseFloat(a);
+  const y = parseFloat(b);
+  if (Number.isFinite(x) && Number.isFinite(y)) return x === y;
+  return a.trim() === b.trim();
+};
+
+/**
+ * Where remapReadIndex puts a reader, and how it got there:
+ * - slug: the same chapter link exists in the new list
+ * - number: no same link, but a chapter with the same number
+ * - closest: no chapter with their number; the last one numbered below it
+ * - none: nothing at or below their number; back to the start
+ * - clamped: their position was past the end, or their chapter has no number
+ */
+export type Placement = 'unchanged' | 'slug' | 'number' | 'closest' | 'none' | 'clamped';
+
+function placeReader(
+  index: number,
+  old: { slugs: string[]; texts: string[] },
+  next: { slugs: string[]; texts: string[] }
+): { newIndex: number; method: Placement } {
+  const newIndex = remapReadIndex(index, old, next);
+  if (index < 0 || next.slugs.length === 0) return { newIndex, method: 'unchanged' };
+  if (index >= old.slugs.length) return { newIndex, method: 'clamped' };
+  if (next.slugs.includes(old.slugs[index])) return { newIndex, method: 'slug' };
+  if (!Number.isFinite(parseFloat(old.texts[index] ?? ''))) return { newIndex, method: 'clamped' };
+  if (newIndex < 0) return { newIndex, method: 'none' };
+  return {
+    newIndex,
+    method: sameChapter(next.texts[newIndex], old.texts[index]) ? 'number' : 'closest',
+  };
+}
+
+/**
+ * Compare a previewed refetch with what's stored: the fields that would change, checks on the
+ * scraped chapter list, and where every reader would end up. Mirrors what updateManga and
+ * realignReadPositions would do, without writing anything.
+ */
+async function buildRefetchPreview(db: Db, scraped: NonNullable<PreviewResult['manga']>) {
+  const current = await db
+    .select()
+    .from(mangaData)
+    .where(eq(mangaData.mangaId, scraped.mangaId))
+    .get();
+  if (!current) return null;
+
+  const issues: Issue[] = [];
+  const old = { slugs: splitList(current.slugList), texts: splitList(current.chapterTextList) };
+  if (old.slugs.length === 1 && old.slugs[0] === '') old.slugs = [];
+  if (old.texts.length === 1 && old.texts[0] === '') old.texts = [];
+
+  // The chapter list as it would be stored afterwards
+  const chapters: ChapterUpdate =
+    scraped.chapters ??
+    (scraped.slugList != null && scraped.chapterTextList != null
+      ? {
+          mode: 'full',
+          hash: null,
+          slugList: scraped.slugList,
+          chapterTextList: scraped.chapterTextList,
+        }
+      : { mode: 'unchanged' });
+  let next = old;
+  let listReplaced = false;
+  if (chapters.mode === 'full') {
+    next = { slugs: splitList(chapters.slugList), texts: splitList(chapters.chapterTextList) };
+    if (next.slugs.length === 1 && next.slugs[0] === '') next.slugs = [];
+    if (next.texts.length === 1 && next.texts[0] === '') next.texts = [];
+    listReplaced = chapters.slugList !== current.slugList;
+  } else if (chapters.mode === 'append') {
+    if (chapters.baseHash !== current.chapterHash) {
+      issues.push({
+        level: 'warning',
+        text: 'The stored chapter list changed since this was scraped, so its new chapters would not be added. Preview again.',
+      });
+    } else {
+      next = {
+        slugs: [...old.slugs, ...splitList(chapters.slugs)],
+        texts: [...old.texts, ...splitList(chapters.texts)],
+      };
+    }
+  }
+
+  // ---- Checks on the scraped list
+  if (next.slugs.length === 0) {
+    issues.push({ level: 'error', text: 'The scraped chapter list is empty.' });
+  }
+  if (next.slugs.length !== next.texts.length) {
+    issues.push({
+      level: 'error',
+      text: `The scraped list has ${next.slugs.length} chapter links but ${next.texts.length} chapter numbers.`,
+    });
+  }
+  if (next.slugs.length < old.slugs.length) {
+    issues.push({
+      level: 'warning',
+      text: `The chapter list would shrink from ${old.slugs.length} to ${next.slugs.length} chapters.`,
+    });
+  }
+  const dupes = next.slugs.length - new Set(next.slugs).size;
+  if (dupes > 0) {
+    issues.push({ level: 'warning', text: `${dupes} chapter links appear more than once.` });
+  }
+  const nonNumeric = next.texts.filter((t) => !Number.isFinite(parseFloat(t)));
+  if (nonNumeric.length > 0) {
+    issues.push({
+      level: 'warning',
+      text: `${nonNumeric.length} chapters have no number (e.g. ${nonNumeric
+        .slice(0, 3)
+        .map((t) => `"${t}"`)
+        .join(', ')}).`,
+    });
+  }
+  let descents = 0;
+  for (let i = 1; i < next.texts.length; i++) {
+    if (parseFloat(next.texts[i]) < parseFloat(next.texts[i - 1])) descents++;
+  }
+  if (descents > 0) {
+    issues.push({
+      level: 'warning',
+      text: `Chapter numbers go down ${descents} time${descents === 1 ? '' : 's'} in the list (out of order?).`,
+    });
+  }
+  const oldSlugSet = new Set(old.slugs);
+  const keptSlugs = next.slugs.filter((slug) => oldSlugSet.has(slug)).length;
+  if (listReplaced && old.slugs.length > 0 && keptSlugs === 0) {
+    issues.push({
+      level: 'info',
+      text: 'No chapter links match the stored ones, so readers are placed by chapter number.',
+    });
+  }
+
+  // ---- Static values
+  if (scraped.sourceId && scraped.sourceId !== current.sourceId) {
+    const owner = await db
+      .select({ mangaId: mangaData.mangaId, mangaName: mangaData.mangaName })
+      .from(mangaData)
+      .where(eq(mangaData.sourceId, scraped.sourceId))
+      .get();
+    if (owner && owner.mangaId !== current.mangaId) {
+      issues.push({
+        level: 'warning',
+        text: `Source ID "${scraped.sourceId}" already belongs to "${owner.mangaName}" (${owner.mangaId}), so the old one would be kept. This is probably a duplicate to merge.`,
+      });
+    }
+  }
+  // A wrong URL usually means a different series: none of its titles match any we have
+  const normTitle = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const knownTitles = new Set(
+    [current.mangaName, ...parseList(current.titles)].map(normTitle).filter(Boolean)
+  );
+  const scrapedTitles = [scraped.mangaName, ...(scraped.titles ?? [])]
+    .map(normTitle)
+    .filter(Boolean);
+  if (scrapedTitles.length > 0 && !scrapedTitles.some((t) => knownTitles.has(t))) {
+    issues.push({
+      level: 'error',
+      text: `None of the scraped titles match this manga's titles; the URL may be for a different series (the site calls it "${scraped.mangaName}").`,
+    });
+  }
+  if (scraped.mangaName && scraped.mangaName !== current.mangaName) {
+    issues.push({
+      level: 'info',
+      text: `The name would change from "${current.mangaName}" to "${scraped.mangaName}".`,
+    });
+  }
+
+  // ---- Readers: where realignReadPositions would put them
+  const readers = await db
+    .select({
+      userID: userData.userID,
+      userName: user.name,
+      currentIndex: userData.currentIndex,
+      currentChap: userData.currentChap,
+      category: userCategories.label,
+      interactTime: userData.interactTime,
+    })
+    .from(userData)
+    .leftJoin(user, eq(user.id, userData.userID))
+    .leftJoin(
+      userCategories,
+      and(eq(userCategories.userID, userData.userID), eq(userCategories.value, userData.userCat))
+    )
+    .where(eq(userData.mangaId, current.mangaId))
+    .all();
+
+  const readerRows = readers.map((r) => {
+    const { newIndex, method } = listReplaced
+      ? placeReader(r.currentIndex, old, next)
+      : { newIndex: r.currentIndex, method: 'unchanged' as const };
+    // realignReadPositions only rewrites currentChap when the index moves
+    const newChap = newIndex !== r.currentIndex ? (next.texts[newIndex] ?? '0') : r.currentChap;
+    const textAtNewIndex = newIndex >= 0 ? (next.texts[newIndex] ?? null) : null;
+    return {
+      ...r,
+      oldTextAtIndex: r.currentIndex >= 0 ? (old.texts[r.currentIndex] ?? null) : null,
+      newIndex,
+      textAtNewIndex,
+      newChap,
+      method,
+      /** Their stored chapter text agrees with the chapter they'd be on */
+      matches: r.currentIndex < 0 || sameChapter(textAtNewIndex, r.currentChap),
+      /** Already off before the refetch: stored text didn't match the old list at their index */
+      wasInconsistent:
+        r.currentIndex >= 0 && !sameChapter(old.texts[r.currentIndex], r.currentChap),
+    };
+  });
+
+  const moved = readerRows.filter((r) => r.matches === false);
+  if (moved.length > 0) {
+    issues.push({
+      level: 'warning',
+      text: `${moved.length} of ${readerRows.length} readers would land on a chapter that doesn't match their current chapter.`,
+    });
+  }
+  const lost = readerRows.filter((r) => r.method === 'none');
+  if (lost.length > 0) {
+    issues.push({
+      level: 'warning',
+      text: `${lost.length} readers have no chapter at or below theirs in the new list and would go back to the start.`,
+    });
+  }
+
+  const authors = scraped.authors ?? (scraped.author ? [scraped.author] : []);
+  const field = <T>(before: T, after: T, kept = false) => ({ before, after, kept });
+
+  return {
+    issues,
+    chapterMode: chapters.mode,
+    fields: {
+      mangaName: field(current.mangaName, scraped.mangaName || current.mangaName),
+      urlBase: field(current.urlBase, scraped.urlBase),
+      source: field(current.source, scraped.source),
+      sourceId: field(current.sourceId, scraped.sourceId),
+      chapterCount: field(old.slugs.length, next.slugs.length),
+      firstChapter: field(old.texts[0] ?? null, next.texts[0] ?? null),
+      latestChapter: field(old.texts.at(-1) ?? null, next.texts.at(-1) ?? null),
+      statCeiling: field(current.latestChapterText, statChapterCeiling(next.texts)),
+      authors: field(
+        parseList(current.authors),
+        authors.length ? authors : parseList(current.authors),
+        !authors.length
+      ),
+      titles: field(
+        parseList(current.titles),
+        scraped.titles?.length ? scraped.titles : parseList(current.titles),
+        !scraped.titles?.length
+      ),
+      description: field(
+        current.description,
+        isPlaceholderText(scraped.description) ? current.description : scraped.description!,
+        isPlaceholderText(scraped.description)
+      ),
+    },
+    chapters: {
+      old: old.slugs.map((slug, i) => ({ slug, text: old.texts[i] ?? '' })),
+      next: next.slugs.map((slug, i) => ({
+        slug,
+        text: next.texts[i] ?? '',
+        isNew: !oldSlugSet.has(slug),
+      })),
+      keptSlugs,
+    },
+    readers: readerRows,
+  };
+}
+
 // ---- Read-position helpers -----------------------------------------------------------------------
 
 const splitList = (list: string) => list.split(',').map((s) => s.trim());
 
 export function registerAdminTools(router: Hono<AppBindings>) {
+  // ---- Refetch previews --------------------------------------------------------------------------
+
+  /**
+   * A refetch started with preview: while scraping, its state; once scraped, the comparison with
+   * what's stored (see buildRefetchPreview). Nothing has been saved at this point.
+   */
+  router.get('/refetchPreview/:jobId', async (c) => {
+    let status: RefetchStatus;
+    try {
+      status = await getRefetchStatus(c.env, c.req.param('jobId'));
+    } catch (err) {
+      return c.json(
+        { message: (err as Error).message || 'The scraping server is unreachable' },
+        502
+      );
+    }
+    if (status.state !== 'completed') return c.json(status);
+    const result = status.result;
+    if (!result?.preview) {
+      return c.json({ message: 'This job was not started as a preview' }, 400);
+    }
+    if (!result.manga) {
+      return c.json({ state: 'failed', error: 'The scrape returned nothing to save' });
+    }
+    const comparison = await buildRefetchPreview(createDb(c.env), result.manga);
+    if (!comparison) return c.json({ state: 'failed', error: 'Manga not found' });
+    return c.json({
+      state: 'completed',
+      expiresAt: result.expiresAt,
+      newCovers: result.newCovers ?? [],
+      unchangedCovers: result.unchangedCovers ?? 0,
+      ...comparison,
+    });
+  });
+
+  /** Save a previewed refetch exactly as it was scraped (Kumo holds it for an hour). */
+  router.post('/refetchApply/:jobId', async (c) => {
+    const jobId = c.req.param('jobId');
+    c.var.log.keep('refetchApplied').set({ refetchJobId: jobId });
+    let resp: Response;
+    try {
+      resp = await kumoFetch(c.env, '/refetchApply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId }),
+      });
+    } catch (err) {
+      getLog().error('Scraping server unreachable (refetchApply)', err, { refetchJobId: jobId });
+      return c.json({ message: 'The scraping server is unreachable' }, 502);
+    }
+    const body: any = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return c.json(
+        { message: body?.message || `Scraping server error ${resp.status}` },
+        resp.status === 404 ? 404 : 502
+      );
+    }
+    return c.json(body);
+  });
+
+  // ---- Everything stored for one manga -----------------------------------------------------------
+
+  router.get('/mangaDetails/:mangaId', async (c) => {
+    const db = createDb(c.env);
+    const mangaId = c.req.param('mangaId');
+    const row = await db.select().from(mangaData).where(eq(mangaData.mangaId, mangaId)).get();
+    if (!row) return c.json({ message: 'Manga not found' }, 404);
+
+    const [readers, covers, requests, stats, recs] = await Promise.all([
+      db
+        .select({
+          userID: userData.userID,
+          userName: user.name,
+          userTitle: userData.userTitle,
+          currentIndex: userData.currentIndex,
+          currentChap: userData.currentChap,
+          category: userCategories.label,
+          userCat: userData.userCat,
+          interactTime: userData.interactTime,
+          addedAt: userData.addedAt,
+          userCoverIndex: userData.userCoverIndex,
+        })
+        .from(userData)
+        .leftJoin(user, eq(user.id, userData.userID))
+        .leftJoin(
+          userCategories,
+          and(
+            eq(userCategories.userID, userData.userID),
+            eq(userCategories.value, userData.userCat)
+          )
+        )
+        .where(eq(userData.mangaId, mangaId))
+        .orderBy(desc(userData.interactTime))
+        .all(),
+      db
+        .select()
+        .from(coverImages)
+        .where(eq(coverImages.mangaId, mangaId))
+        .orderBy(coverImages.coverIndex)
+        .all(),
+      db
+        .select({
+          requestID: userRequests.requestID,
+          userName: user.name,
+          type: userRequests.type,
+          status: userRequests.status,
+          chapterUrl: userRequests.chapterUrl,
+          notes: userRequests.notes,
+          submittedTime: userRequests.submittedTime,
+          resultMessage: userRequests.resultMessage,
+        })
+        .from(userRequests)
+        .leftJoin(user, eq(user.id, userRequests.userID))
+        .where(eq(userRequests.mangaId, mangaId))
+        .orderBy(desc(userRequests.submittedTime))
+        .limit(50)
+        .all(),
+      db
+        .select({ timestamp: mangaStats.timestamp, value: mangaStats.value, type: mangaStats.type })
+        .from(mangaStats)
+        .where(eq(mangaStats.mangaId, mangaId))
+        .orderBy(desc(mangaStats.timestamp))
+        .limit(25)
+        .all(),
+      db
+        .select({ count: sql<number>`COUNT(*)` })
+        .from(recommendations)
+        .where(eq(recommendations.mangaId, mangaId))
+        .get(),
+    ]);
+
+    const { slugList, chapterTextList, authors, titles, author: _deprecated, ...fields } = row;
+    const slugs = slugList ? splitList(slugList) : [];
+    const texts = chapterTextList ? splitList(chapterTextList) : [];
+    return c.json({
+      manga: { ...fields, authors: parseList(authors), titles: parseList(titles) },
+      chapters: slugs.map((slug, i) => ({ slug, text: texts[i] ?? '' })),
+      chapterTextCount: texts.length,
+      readers: readers.map((r) => ({
+        ...r,
+        textAtIndex: r.currentIndex >= 0 ? (texts[r.currentIndex] ?? null) : null,
+        consistent: r.currentIndex < 0 || sameChapter(texts[r.currentIndex], r.currentChap),
+      })),
+      covers,
+      requests,
+      stats,
+      recommendationCount: recs?.count ?? 0,
+    });
+  });
+
   // ---- User requests -----------------------------------------------------------------------------
 
   /**
@@ -316,7 +788,12 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     for await (const m of allMangaChapters(db)) {
       const ceiling = statChapterCeiling(m.chapterTextList);
       if (Math.abs(ceiling - (m.latestChapterText ?? 0)) > 1e-9) {
-        out.push({ mangaId: m.mangaId, mangaName: m.mangaName, stored: m.latestChapterText, ceiling });
+        out.push({
+          mangaId: m.mangaId,
+          mangaName: m.mangaName,
+          stored: m.latestChapterText,
+          ceiling,
+        });
       }
     }
     return out;
@@ -440,6 +917,111 @@ export function registerAdminTools(router: Hono<AppBindings>) {
   });
 
   /**
+   * What merging `removeId` into `keepId` would do, without doing it: both manga side by side, both
+   * chapter lists, and where each of the removed manga's readers would land (as in mergeManga).
+   */
+  router.get('/mergePreview', async (c) => {
+    const db = createDb(c.env);
+    const keepId = c.req.query('keepId');
+    const removeId = c.req.query('removeId');
+    if (!keepId || !removeId) return c.json({ message: 'keepId and removeId are required' }, 400);
+
+    const rows = await db
+      .select({
+        mangaId: mangaData.mangaId,
+        mangaName: mangaData.mangaName,
+        source: mangaData.source,
+        urlBase: mangaData.urlBase,
+        sourceId: mangaData.sourceId,
+        updateTime: mangaData.updateTime,
+        authors: mangaData.authors,
+        titles: mangaData.titles,
+        description: mangaData.description,
+        slugList: mangaData.slugList,
+        chapterTextList: mangaData.chapterTextList,
+        latestChapterText: mangaData.latestChapterText,
+        coverCount: sql<number>`(SELECT COUNT(*) FROM ${coverImages} WHERE ${coverImages.mangaId} = ${mangaData.mangaId})`,
+        readerCount: sql<number>`(SELECT COUNT(*) FROM ${userData} WHERE ${userData.mangaId} = ${mangaData.mangaId})`,
+      })
+      .from(mangaData)
+      .where(inArray(mangaData.mangaId, [keepId, removeId]))
+      .all();
+    const keepRow = rows.find((m) => m.mangaId === keepId);
+    const removeRow = rows.find((m) => m.mangaId === removeId);
+    if (!keepRow || !removeRow) return c.json({ message: 'Manga not found' }, 404);
+
+    const lists = (m: typeof keepRow) => ({
+      slugs: m.slugList ? splitList(m.slugList) : [],
+      texts: m.chapterTextList ? splitList(m.chapterTextList) : [],
+    });
+    const keepLists = lists(keepRow);
+    const removeLists = lists(removeRow);
+    const describe = (m: typeof keepRow, l: ReturnType<typeof lists>) => {
+      const { slugList, chapterTextList, authors, titles, ...rest } = m;
+      return {
+        ...rest,
+        authors: parseList(authors),
+        titles: parseList(titles),
+        chapterCount: l.slugs.length,
+        firstChapter: l.texts[0] ?? null,
+        latestChapter: l.texts.at(-1) ?? null,
+        chapters: l.slugs.map((slug, i) => ({ slug, text: l.texts[i] ?? '' })),
+      };
+    };
+
+    const readers = await db
+      .select({
+        userID: userData.userID,
+        userName: user.name,
+        mangaId: userData.mangaId,
+        currentIndex: userData.currentIndex,
+        currentChap: userData.currentChap,
+      })
+      .from(userData)
+      .leftJoin(user, eq(user.id, userData.userID))
+      .where(inArray(userData.mangaId, [keepId, removeId]))
+      .all();
+    const onKeep = new Map(readers.filter((r) => r.mangaId === keepId).map((r) => [r.userID, r]));
+
+    const moving = readers
+      .filter((r) => r.mangaId === removeId)
+      .map((r) => {
+        const { newIndex: mapped, method } = placeReader(r.currentIndex, removeLists, keepLists);
+        const existing = onKeep.get(r.userID);
+        const newIndex = existing ? Math.max(existing.currentIndex, mapped) : mapped;
+        const textAtNewIndex = newIndex >= 0 ? (keepLists.texts[newIndex] ?? null) : null;
+        // Tracking both: the further position wins, so check against the one that won
+        const keepsKeptPosition = existing != null && existing.currentIndex >= mapped;
+        const winner = keepsKeptPosition ? existing : r;
+        return {
+          userID: r.userID,
+          userName: r.userName,
+          currentIndex: r.currentIndex,
+          currentChap: r.currentChap,
+          /** Their position on the kept manga already, when they track both */
+          keptIndex: existing?.currentIndex ?? null,
+          keptChap: existing?.currentChap ?? null,
+          newIndex,
+          textAtNewIndex,
+          /** How their position on the deleted copy maps onto the kept one */
+          method,
+          /** Where that is on the kept copy, before taking the further of two positions */
+          mappedIndex: mapped,
+          mappedChap: mapped >= 0 ? (keepLists.texts[mapped] ?? null) : null,
+          /** Which position they end up with */
+          outcome: !existing ? 'moved' : keepsKeptPosition ? 'keptPosition' : 'movedForward',
+          matches: winner.currentIndex < 0 || sameChapter(textAtNewIndex, winner.currentChap),
+        };
+      });
+
+    return c.json({
+      keep: describe(keepRow, keepLists),
+      remove: describe(removeRow, removeLists),
+      readers: moving,
+    });
+  });
+
+  /**
    * Merge a duplicate manga into another. Readers move to the kept one at the same chapter
    * (matched by chapter number); a reader tracking both keeps whichever position is further.
    * User stats, recommendations and requests move over; the duplicate's chapter-count stats and
@@ -478,9 +1060,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       .from(userData)
       .where(inArray(userData.mangaId, [keepId, removeId]))
       .all();
-    const keepRows = new Map(
-      readers.filter((r) => r.mangaId === keepId).map((r) => [r.userID, r])
-    );
+    const keepRows = new Map(readers.filter((r) => r.mangaId === keepId).map((r) => [r.userID, r]));
 
     const statements: any[] = [];
     let moved = 0;

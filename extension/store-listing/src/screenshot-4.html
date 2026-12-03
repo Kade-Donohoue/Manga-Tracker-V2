@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Status indicator</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1280px; --h: 800px; }
+  .copy { position: absolute; left: 80px; top: 92px; width: 1120px; display: flex; justify-content: space-between; align-items: flex-end; gap: 60px; }
+  .copy .headline { font-size: 60px; }
+  .copy .lede { width: 460px; font-size: 20px; }
+  .grid { position: absolute; left: 80px; right: 80px; top: 330px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .card { padding: 30px 28px 26px; border-radius: 18px; background: rgba(15,23,42,.78); border: 1px solid var(--line); display: grid; gap: 18px; }
+  .card .pill { justify-self: start; zoom: 1.45; }
+  .card p { color: var(--muted); font-size: 16px; line-height: 1.5; }
+  .card h3 { font-size: 19px; font-weight: 600; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="copy">
+    <h1 class="headline">Always know<br><span class="accent">where you stand.</span></h1>
+    <p class="lede">A small badge in the corner of the page shows what Tomari is doing. Click it to shrink it to a dot, or turn it off in the popup.</p>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="pill checking"><span class="dot"></span><span>Checking if tracking…</span></div><h3>Checking</h3><p>Looking up this series in your list.</p></div>
+    <div class="card"><div class="pill"><span class="dot"></span><span>Watching · not saved</span></div><h3>Watching</h3><p>A supported page that isn't on your list yet.</p></div>
+    <div class="card"><div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div><h3>Tracking</h3><p>On your list. Finishing the chapter saves it.</p></div>
+    <div class="card"><div class="pill busy"><span class="dot"></span><span>Adding to your list…</span></div><h3>Adding</h3><p>Fetching the chapter list, even if you move on to the next page.</p></div>
+    <div class="card"><div class="pill busy"><span class="dot"></span><span>Saving progress…</span></div><h3>Saving</h3><p>Sending your new place to your account.</p></div>
+    <div class="card"><div class="pill read"><span class="dot">✓</span><span>Marked read</span></div><h3>Read</h3><p>This chapter is done and saved.</p></div>
+  </div>
+</div></body></html>

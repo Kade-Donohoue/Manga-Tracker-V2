@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Spotlight: one-click tracking</title>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="spotlight.css">
+<style>
+  .browser { left: 150px; top: 262px; width: 980px; height: 640px; filter: blur(2px) brightness(.55); }
+  .big { position: absolute; left: 50%; top: 290px; transform: translateX(-50%); z-index: 5; }
+  .big > .banner { zoom: 1.75; }
+  .big .banner { box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .notes { position: absolute; left: 0; right: 0; top: 640px; display: flex; justify-content: center; gap: 14px; color: #dbe5ff; font-size: 17px; z-index: 5; }
+  .notes b { color: #fff; }
+  .notes span { padding: 12px 20px; border-radius: 999px; background: rgba(11,21,51,.92); border: 1px solid rgba(191,210,255,.25); }
+</style></head>
+<body><div class="stage">
+  <div class="top">
+    <div class="eyebrow">New series</div>
+    <h1 class="headline">Add a manga <span class="accent">in one click.</span></h1>
+  </div>
+  <div class="browser" data-reader></div>
+  <div class="big">
+    <div class="banner">
+      <div class="t">Track this manga?</div>
+      <div class="d">Would you like to start tracking “The Lantern Keeper's Apprentice”?</div>
+      <div class="b"><button class="never">Don't ask again</button><button class="cancel">Not now</button><button class="confirm">Start tracking</button></div>
+    </div>
+  </div>
+  <div class="notes"><span><b>Start tracking</b> adds it with every chapter</span><span><b>Not now</b> asks again later</span><span><b>Don't ask again</b> mutes it</span></div>
+</div>
+<script src="reader.js"></script>
+</body></html>

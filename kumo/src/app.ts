@@ -6,6 +6,7 @@ import {
   updateParentQueue,
   getRefetchStatus,
   refetchManga,
+  applyRefetchPreview,
   startAutoUpdate,
   requestUpdateRun,
   getAutoUpdateStatus,
@@ -94,6 +95,8 @@ app.post('/refetchManga', async function (req, res) {
     /** @deprecated Older websites send the list; only its length is used */
     oldSlugList?: string;
     specialFetchData?: any;
+    /** Scrape without saving; save with POST /refetchApply */
+    preview?: boolean;
   };
 
   if (!body.mangaId || !body.url) return res.status(400).send({ message: 'mangaId and url are required' });
@@ -108,6 +111,7 @@ app.post('/refetchManga', async function (req, res) {
       oldChapterHash: body.oldChapterHash ?? null,
       coverHashes: body.coverHashes ?? null,
       specialFetchData: body.specialFetchData,
+      preview: body.preview === true,
     });
     if (!result.ok) return res.status(400).send({ message: result.error });
     return res.send(result);
@@ -122,6 +126,21 @@ app.get('/refetchStatus', async function (req, res) {
   if (!jobId) return res.status(400).send({ message: 'jobId is required' });
 
   return res.send(await getRefetchStatus(jobId));
+});
+
+// Admin: save a refetch started with preview: true, exactly as it was scraped
+app.post('/refetchApply', async function (req, res) {
+  const { jobId } = (req.body ?? {}) as { jobId?: string };
+  if (!jobId) return res.status(400).send({ message: 'jobId is required' });
+
+  try {
+    const result = await applyRefetchPreview(jobId);
+    if (result.ok === false) return res.status(result.status).send({ message: result.error });
+    return res.send(result);
+  } catch (err) {
+    log.error('Could not apply a refetch preview:', err);
+    return res.status(500).send({ message: 'Unable to apply the refetch' });
+  }
 });
 
 // Admin: start an auto update now, optionally with extra checks (see UpdateRunOptions)
