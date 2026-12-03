@@ -11,6 +11,7 @@ import LibraryBooksIcon from '@mui/icons-material/LibraryBooksOutlined';
 import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import SpeedIcon from '@mui/icons-material/Speed';
+import { Sparkline } from './stats/charts';
 
 const fmt = (n: number, decimals = 0) =>
   n.toLocaleString(undefined, { maximumFractionDigits: decimals });
@@ -40,6 +41,7 @@ export const StatCard = ({
   icon,
   compareLabel = 'vs prior',
   decimals = 0,
+  trend,
 }: {
   label: string;
   value: number | null;
@@ -48,6 +50,8 @@ export const StatCard = ({
   compareLabel?: string;
   /** Max decimal places; counts are whole numbers, averages may use 1–2. */
   decimals?: number;
+  /** Optional recent history, drawn as a sparkline under the value. */
+  trend?: number[];
 }) => {
   const hasValue = typeof value === 'number';
   const hasCompare = hasValue && typeof compareValue === 'number' && compareValue !== value;
@@ -81,6 +85,8 @@ export const StatCard = ({
       >
         {hasValue ? fmt(value!, decimals) : <Skeleton variant="text" width="60%" />}
       </Typography>
+
+      {trend && trend.length > 1 && <Sparkline values={trend} />}
 
       {hasCompare && (
         <Box
