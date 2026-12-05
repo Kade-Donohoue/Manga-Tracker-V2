@@ -224,6 +224,30 @@ export const userStats = sqliteTable('userStats', {
   value: real('value').notNull(),
 });
 
+/**
+ * One row per chapter finished in the extension, with how long the reader spent on it.
+ * `timeSpent` is stored raw (ms); outliers such as a tab left open are filtered when stats are
+ * computed (see `getReadingTimeStats`), so the rule can change without losing history.
+ */
+export const readingTimes = sqliteTable(
+  'readingTimes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userID: text('userID')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    mangaId: text('mangaId')
+      .notNull()
+      .references(() => mangaData.mangaId),
+    chapterIndex: integer('chapterIndex').notNull(),
+    timeSpent: integer('timeSpent').notNull(),
+    timestamp: text('timestamp')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [index('readingTimes_user_time_idx').on(t.userID, t.timestamp)]
+);
+
 export const mangaStats = sqliteTable('mangaStats', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   type: text('type', {

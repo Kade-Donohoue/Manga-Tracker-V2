@@ -81,6 +81,9 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         const response = await sendPost('/api/data/update/updateCurrentIndex', {
           mangaId: msg.payload.mangaData.mangaId,
           newIndex: msg.payload.newIndex,
+          // Raw time on the chapter (ms); the server filters outliers when computing stats.
+          // Omitted when unknown so it isn't recorded as a zero-length read.
+          ...(msg.payload.timeSpent > 0 && { timeSpent: Math.round(msg.payload.timeSpent) }),
         });
 
         if (!response.ok || response.data?.message !== 'Success') {

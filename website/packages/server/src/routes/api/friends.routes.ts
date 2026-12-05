@@ -12,6 +12,7 @@ import {
   updateRecomendedStatusSchema,
 } from '@/schemas/zodSchemas';
 import { cond, friendPairCondition, getLiveUserStats } from '@/utils';
+import { getReadingStreaks } from '@/lib/userActivity';
 import { zValidator } from '@hono/zod-validator';
 import { User } from 'better-auth';
 import { and, eq, inArray, ne, or, sql, sum } from 'drizzle-orm';
@@ -422,7 +423,10 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
   // 3. Fetch friend's live stats (replacement for huge SQL block)
   //
   const date = new Date().toISOString();
-  const stats = await getLiveUserStats(db, friendId, date);
+  const [stats, streaks] = await Promise.all([
+    getLiveUserStats(db, friendId, date),
+    getReadingStreaks(db, friendId, c.req.valid('json').tzOffset),
+  ]);
 
   // slugList / chapterTextList are stored comma-separated; the client expects arrays
   const splitLists = <T extends { slugList: string; chapterTextList: string }>(row: T) => ({
@@ -437,6 +441,7 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
       data: {
         recomendations: { received: received.map(splitLists), sent: sent.map(splitLists) },
         stats: stats.userStats,
+        streaks,
       },
     },
     200

@@ -4,8 +4,14 @@ import { coverImages, friends, mangaData, user, userCategories, userData } from 
 import { createRouter } from '@/lib/create-app';
 import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
-import { isTrackingMangaSchema, updateUserCategoriesSchema } from '@/schemas/zodSchemas';
+import {
+  isTrackingMangaSchema,
+  updateUserCategoriesSchema,
+  userStatsRequestSchema,
+} from '@/schemas/zodSchemas';
 import { getLiveUserStats } from '@/utils';
+import { getReadingTimeStats } from '@/lib/readingTime';
+import { getGlobalSources, getUserActivityStats } from '@/lib/userActivity';
 import { altTitles, parseList } from '@/mangaMetadata';
 import { kumoFetch } from '@/lib/kumo';
 
@@ -205,14 +211,20 @@ pullRouter.post('/pullUserCategories', async (c) => {
   return c.json({ cats: categories });
 });
 
-pullRouter.post('userStats', async (c) => {
+pullRouter.post('userStats', zValidator('json', userStatsRequestSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const date = new Date().toISOString();
+  const { tzOffset } = c.req.valid('json');
 
-  const stats = await getLiveUserStats(db, currentUser.id, date);
+  const [stats, readingTime, activity, globalSources] = await Promise.all([
+    getLiveUserStats(db, currentUser.id, date),
+    getReadingTimeStats(db, currentUser.id),
+    getUserActivityStats(db, currentUser.id, tzOffset),
+    getGlobalSources(db),
+  ]);
 
-  return c.json(stats, 200);
+  return c.json({ ...stats, readingTime, activity, globalSources }, 200);
 });
 
 pullRouter.post('/sharedFriends/:mangaId', async (c) => {

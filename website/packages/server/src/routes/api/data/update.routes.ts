@@ -8,6 +8,7 @@ import {
   userCategories,
   userData,
   userStats,
+  readingTimes,
 } from '@/db/schema';
 import { createRouter } from '@/lib/create-app';
 import { bumpSync } from '@/lib/sync';
@@ -17,6 +18,7 @@ import { zValidator } from '@hono/zod-validator';
 import {
   updateMangaTimeSchema,
   updateMangaIndexSchema,
+  updateCurrentIndexSchema,
   updateMangaTitleSchema,
   updateUserCategoriesSchema,
   updateMangaCategorySchema,
@@ -58,10 +60,12 @@ updateRouter.post(
   }
 );
 
-updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchema), async (c) => {
+const MAX_RECORDED_READ_MS = 24 * 60 * 60 * 1000;
+
+updateRouter.post('updateCurrentIndex', zValidator('json', updateCurrentIndexSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
-  const { mangaId, newIndex } = c.req.valid('json');
+  const { mangaId, newIndex, timeSpent } = c.req.valid('json');
 
   const [row] = await db
     .select({
@@ -103,6 +107,18 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
   await db
     .insert(userStats)
     .values({ userID: currentUser.id, type: 'chapsRead', mangaId: mangaId, value: chaptersRead });
+
+  // Over a day is a tab left open, not a read; outliers below that are filtered at stats time
+  const recordTime = !!timeSpent && timeSpent <= MAX_RECORDED_READ_MS;
+  c.var.log.set({ timeSpent: timeSpent ?? null, readingTimeRecorded: recordTime });
+  if (recordTime) {
+    await db.insert(readingTimes).values({
+      userID: currentUser.id,
+      mangaId,
+      chapterIndex: newIndex,
+      timeSpent: Math.round(timeSpent),
+    });
+  }
 
   await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });

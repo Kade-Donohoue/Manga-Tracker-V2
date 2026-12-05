@@ -11,6 +11,7 @@ import {
   userData,
   userRequests,
   userStats,
+  readingTimes,
 } from '@/db/schema';
 import type { Environment } from '@/env';
 import type { AppBindings } from '@/lib/types';
@@ -1104,6 +1105,8 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     statements.push(
       db.delete(userData).where(eq(userData.mangaId, removeId)),
       db.update(userStats).set({ mangaId: keepId }).where(eq(userStats.mangaId, removeId)),
+      // Chapter indexes point into the removed manga's list, but the times still count
+      db.update(readingTimes).set({ mangaId: keepId }).where(eq(readingTimes.mangaId, removeId)),
       // A recommendation already made for the kept manga wins over the duplicate's
       db.run(
         sql`UPDATE OR IGNORE ${recommendations} SET mangaId = ${keepId} WHERE mangaId = ${removeId}`

@@ -7,6 +7,7 @@ import { finishToast } from '../../notify';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserStatCards, UserStats } from '../statcard';
 import AddTrackedManga from '../AddTrackedManga';
+import { HighlightGrid, HighlightTile } from '../stats/charts';
 
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -23,6 +24,8 @@ import MenuItem from '@mui/material/MenuItem';
 import Card from '@mui/material/Card';
 import CardActionArea from '@mui/material/CardActionArea';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartmentOutlined';
+import EmojiEventsIcon from '@mui/icons-material/EmojiEventsOutlined';
 
 interface friendModalProps {
   open: boolean;
@@ -45,6 +48,8 @@ type friendData = {
     sent: friendManga[];
   };
   stats: UserStats;
+  /** Missing from older servers. */
+  streaks?: { currentStreak: number; longestStreak: number };
 };
 
 const fetchFriendsData = async (friendId: string): Promise<friendData> => {
@@ -60,6 +65,8 @@ const fetchFriendsData = async (friendId: string): Promise<friendData> => {
     },
     body: JSON.stringify({
       friendId: friendId,
+      // The friend's streak is counted in the viewer's days
+      tzOffset: new Date().getTimezoneOffset(),
     }),
   });
 
@@ -71,6 +78,16 @@ const fetchFriendsData = async (friendId: string): Promise<friendData> => {
 
   return results.data;
 };
+
+/** `undefined` while loading, `null` when the server didn't send streaks. */
+const streakValue = (days: number | null | undefined) =>
+  days === undefined ? (
+    <Skeleton variant="text" width={80} />
+  ) : days === null ? (
+    '—'
+  ) : (
+    `${days} ${days === 1 ? 'day' : 'days'}`
+  );
 
 const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }) => {
   const queryClient = useQueryClient();
@@ -194,6 +211,26 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
               Stats
             </Typography>
             <UserStatCards stats={isLoading ? null : friendData?.stats} />
+            <Box sx={{ mt: 1.5 }}>
+              <HighlightGrid>
+                <HighlightTile
+                  icon={<LocalFireDepartmentIcon />}
+                  label="Current streak"
+                  value={streakValue(
+                    isLoading ? undefined : (friendData?.streaks?.currentStreak ?? null)
+                  )}
+                  detail="Days in a row reading"
+                />
+                <HighlightTile
+                  icon={<EmojiEventsIcon />}
+                  label="Longest streak"
+                  value={streakValue(
+                    isLoading ? undefined : (friendData?.streaks?.longestStreak ?? null)
+                  )}
+                  detail="Their personal best"
+                />
+              </HighlightGrid>
+            </Box>
           </section>
 
           <section>

@@ -18,6 +18,18 @@ export const updateMangaIndexSchema = z.object({
   newIndex: z.number().int().nonnegative(),
 });
 
+/** Chapter progress from the site or extension; the extension also sends how long the read took. */
+export const updateCurrentIndexSchema = updateMangaIndexSchema.extend({
+  // ms between opening the chapter and reaching its end. Never rejected here: a bad value
+  // mustn't block the progress save, so the route just skips recording it.
+  timeSpent: z.number().nonnegative().optional(),
+});
+
+export const userStatsRequestSchema = z.object({
+  /** The reader's `Date.getTimezoneOffset()` in minutes, so days follow their local midnight. */
+  tzOffset: z.number().int().min(-14 * 60).max(14 * 60).default(0),
+});
+
 export const updateMangaTitleSchema = z.object({
   mangaId: z.string().min(1),
   newTitle: z.string().min(1),
@@ -49,6 +61,8 @@ export const recomendMangaSchema = z.object({
 
 export const getFriendDetailsSchema = z.object({
   friendId: z.string(),
+  /** Viewer's `Date.getTimezoneOffset()`: the friend's streak days use the viewer's midnight. */
+  tzOffset: z.number().int().min(-14 * 60).max(14 * 60).default(0),
 });
 
 export const getUserIdSchema = z.object({
