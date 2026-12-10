@@ -30,6 +30,8 @@ export interface mangaDetails {
   currentChap: number;
   userTitle: string | null;
   userCoverIndex: number;
+  /** The entry (another site's, same series) whose covers userCoverIndex counts in; null: this one */
+  coverMangaId?: string | null;
   /** Empty until the source site has provided them. */
   authors?: string[];
   /** Other titles the series is known by (not including mangaName). */
@@ -42,6 +44,14 @@ export interface mangaDetails {
     userID: string;
     avatarUrl: string;
     userName: string;
+  }[];
+  /** Latest chapter number (the stats ceiling), to compare with other sites */
+  latestChapter?: number;
+  /** The same series on other sites (linked); missing from older servers */
+  otherSources?: {
+    source: string;
+    urlBase: string;
+    latestChapter: number | null;
   }[];
 }
 

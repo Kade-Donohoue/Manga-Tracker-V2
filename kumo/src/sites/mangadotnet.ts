@@ -1,4 +1,4 @@
-import { createJobLogger, match, nameList, pickMetadata, titleList } from '../util';
+import { createJobLogger, match, nameList, pickMetadata, titleList, trackerIds } from '../util';
 import { createSiteWorker } from '../jobs';
 import { isCoverCheckDue } from '../hashing';
 import { settings, siteSettings } from '../settings';
@@ -249,6 +249,14 @@ export async function getManga(
       titles: titleList(title, mangaOverviewData.manga?.alt_titles ?? []),
       description: pickMetadata(description, job.data.description),
       source: 'mangaDotNet',
+      externalIds: trackerIds({
+        mal: mangaOverviewData.manga?.mal_id,
+        al: mangaOverviewData.manga?.anilist_id,
+        mu: mangaOverviewData.manga?.mangaupdates_id,
+        md: mangaOverviewData.manga?.mangadex_id,
+        mb: mangaOverviewData.manga?.mangabaka_id,
+        kt: mangaOverviewData.manga?.kitsu_id,
+      }),
     };
   } catch (err) {
     jobLog(`Error: ${err}`);

@@ -1,7 +1,7 @@
 import type { Page } from 'patchright';
 import { settings, siteSettings } from '../settings';
 import { createSiteWorker } from '../jobs';
-import { createJobLogger, match, pickMetadata, titleList } from '../util';
+import { createJobLogger, match, pickMetadata, titleList, trackerIds } from '../util';
 import { isCoverCheckDue } from '../hashing';
 import sharp from 'sharp';
 import { getBrowser } from '../browser';
@@ -278,6 +278,12 @@ export async function getManga(
       titles: titleList(mangaName, titleData.data.altTitles ?? []),
       description: pickMetadata(description, job.data.description),
       source: 'mangafire',
+      // The "Trackers" links on the title page
+      externalIds: trackerIds({
+        mal: titleData.data.malId,
+        al: titleData.data.anilistId,
+        ...titleData.data.links,
+      }),
     };
   } catch (err) {
     jobLog(`Error: ${err}`);
@@ -566,6 +572,10 @@ export interface Manga {
   demographics: Tag[];
   authors: Tag[];
   artists: Tag[];
+  /** Tracker links by key (mal, al, mu, md, mb) */
+  links?: Record<string, string> | null;
+  malId?: string | number | null;
+  anilistId?: string | number | null;
 }
 
 export interface Poster {

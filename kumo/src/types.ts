@@ -16,6 +16,11 @@ export type fetchData = {
   description: string;
   source: string;
   /**
+   * Tracker IDs (mal, al, mu, md, mb, kt) from the site's tracker links; {} or missing when the
+   * site has none or they weren't read this run (the website keeps the stored ones).
+   */
+  externalIds?: Record<string, string>;
+  /**
    * Set by scrapers that work out the change without the stored list (Comix fast paths), with
    * slugList/chapterTextList left empty: nothing new, or chapters to append to the stored list.
    */

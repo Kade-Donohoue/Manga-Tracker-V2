@@ -30,8 +30,9 @@ import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import IconButton from '@mui/material/IconButton';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import Link from '@mui/material/Link';
 import AppDialog from '../AppDialog';
+import LinkedSources from './LinkedSources';
+import { coverUrl as coverUrlFor } from './coverUrl';
 import { siteForUrl } from '../../supportedSites';
 import { readingProgress } from './readingProgress';
 import { useUISetting } from '../../hooks/useUiSetting';
@@ -47,9 +48,21 @@ interface SeriesModalProps {
   onChangeCover: () => void;
 }
 
-const fetchFriendsData = async (
-  manga: mangaDetails | null
-): Promise<{ userID: string; currentIndex: number; avatarUrl: string; userName: string }[]> => {
+/** A friend's place in this series; they may read it on another (linked) site */
+type FriendProgress = {
+  userID: string;
+  /** The matching chapter in this manga's list (-1 if it has none) */
+  currentIndex: number;
+  avatarUrl: string;
+  userName: string;
+  /** Their chapter as numbered where they read (missing from older servers) */
+  currentChap?: string;
+  /** They read it on another site (missing from older servers) */
+  otherSite?: boolean;
+  urlBase?: string;
+};
+
+const fetchFriendsData = async (manga: mangaDetails | null): Promise<FriendProgress[]> => {
   if (!manga) return [];
   const response = await fetch(`${fetchPath}/api/data/pull/sharedFriends/${manga.mangaId}`, {
     method: 'POST',
@@ -65,10 +78,7 @@ const fetchFriendsData = async (
     throw new Error('Failed to fetch Friend Manga Status!');
   }
 
-  const data: {
-    friendData: { userID: string; currentIndex: number; userName: string; avatarUrl: string }[];
-    expiresAt: string;
-  } = await response.json();
+  const data: { friendData: FriendProgress[] } = await response.json();
 
   // const joindedData = data.friendData
   //   .map((indexData) => {
@@ -197,10 +207,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     return () => clearTimeout(timer);
   }, [currentChapterUrl, open, manga, tab, layout]);
 
-  const friends = useQuery<
-    { userID: string; currentIndex: number; avatarUrl: string; userName: string }[],
-    Error
-  >({
+  const friends = useQuery<FriendProgress[], Error>({
     queryKey: ['sharedFriends', manga ? manga.mangaId : null],
     queryFn: () => fetchFriendsData(manga),
     meta: {
@@ -303,13 +310,8 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
     }
   };
 
-  const coverIndex =
-    manga.userCoverIndex != null && manga.userCoverIndex >= 0
-      ? manga.userCoverIndex
-      : (manga.imageIndexes ?? 0);
-
   const displayTitle = manga.userTitle ? manga.userTitle : manga.mangaName;
-  const coverUrl = `${import.meta.env.VITE_IMG_URL}/${manga.mangaId}/${coverIndex}`;
+  const coverUrl = coverUrlFor(manga);
   const fallbackCover = `${import.meta.env.VITE_IMG_URL}/mangaNotFoundImage.png`;
   const author = manga.authors?.length ? manga.authors.join(', ') : null;
   const site = siteForUrl(manga.urlBase);
@@ -435,16 +437,7 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
         '& dd': { m: 0, typography: 'body2', minWidth: 0 },
       }}
     >
-      <dt>Source</dt>
-      <dd>
-        {site.url ? (
-          <Link href={site.url} target="_blank" rel="noopener noreferrer" underline="hover">
-            {site.name}
-          </Link>
-        ) : (
-          site.name
-        )}
-      </dd>
+      <LinkedSources manga={manga} onSwitched={onUnsetManga} />
       {altTitles.length > 0 && (
         <>
           <dt>Also known as</dt>
@@ -500,18 +493,26 @@ const SeriesModal: React.FC<SeriesModalProps> = ({
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {sortedFriends.map((friend) => {
             const chapterText = manga.chapterTextList[friend.currentIndex];
+            const elsewhere = friend.otherSite ? siteForUrl(friend.urlBase).name : null;
+            // On another site, show their own chapter number; the jump goes to the match here
+            const shownChap = elsewhere ? friend.currentChap : chapterText;
+            const tooltip = !chapterText
+              ? elsewhere && shownChap
+                ? `Reading on ${elsewhere}; that chapter isn't on ${site.name} yet`
+                : 'Not started yet'
+              : elsewhere
+                ? `Reading on ${elsewhere}. Jump to the matching chapter here`
+                : 'Jump to their chapter';
             return (
-              <Tooltip
-                key={friend.userID}
-                title={chapterText ? 'Jump to their chapter' : 'Not started yet'}
-              >
+              <Tooltip key={friend.userID} title={tooltip}>
                 <Chip
                   avatar={<Avatar alt={friend.userName} src={friendAvatarUrl(friend)} />}
                   label={
                     <>
                       {friend.userName}
                       <Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>
-                        {chapterText ? `Ch. ${chapterText}` : '—'}
+                        {shownChap ? `Ch. ${shownChap}` : '—'}
+                        {elsewhere && ` · ${elsewhere}`}
                       </Box>
                     </>
                   }

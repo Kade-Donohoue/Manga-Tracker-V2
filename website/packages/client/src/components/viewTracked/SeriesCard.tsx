@@ -18,6 +18,8 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { useUISetting } from '../../hooks/useUiSetting';
 import { readingProgress } from './readingProgress';
+import SiteBadge from './SiteBadge';
+import { coverUrl } from './coverUrl';
 
 interface Props {
   data: mangaDetails;
@@ -69,11 +71,6 @@ export default function SeriesCard({
     unread,
     percent: progress,
   } = readingProgress(data);
-
-  const coverIndex =
-    data.userCoverIndex != null && data.userCoverIndex >= 0
-      ? data.userCoverIndex
-      : (data.imageIndexes ?? 0);
 
   const category = data.userCat ? findCat(data.userCat) : null;
   const title = data.userTitle ? data.userTitle : data.mangaName;
@@ -128,7 +125,7 @@ export default function SeriesCard({
           <CardMedia
             className="cover-img"
             component="img"
-            image={`${import.meta.env.VITE_IMG_URL}/${data.mangaId}/${coverIndex}`}
+            image={coverUrl(data)}
             alt={`Cover for ${data.mangaName}`}
             sx={{
               position: 'absolute',
@@ -247,6 +244,7 @@ export default function SeriesCard({
                   / {totalChapters ?? '—'}
                 </Box>
               </Typography>
+              <SiteBadge manga={data} current={currentChapter} latest={totalChapters} />
               {unread > 0 && (
                 <Box
                   sx={{

@@ -1,4 +1,4 @@
-import { createJobLogger, match, pickMetadata, titleList } from '../util';
+import { createJobLogger, match, pickMetadata, titleList, trackerIds } from '../util';
 import { createSiteWorker } from '../jobs';
 import { isCoverCheckDue, storedTail } from '../hashing';
 import { settings, siteSettings } from '../settings';
@@ -494,6 +494,8 @@ export async function getManga(
       titles: titlesRead ? titleList(title, altTitles) : [],
       description: pickMetadata(description, job.data.description),
       source: 'comix',
+      // The "Trackers" links; only in the page data, not the rendered page
+      externalIds: trackerIds(detail?.links),
     };
   } catch (err) {
     jobLog(`Error: ${err}`);
@@ -727,6 +729,8 @@ interface ComixMangaDetail {
   authors?: { title?: string }[] | null;
   poster?: { small?: string; medium?: string; large?: string } | null;
   chapterUpdatedAtFormatted?: string | null;
+  /** Tracker links by key (al, mal, mu, md, mb) */
+  links?: Record<string, string> | null;
 }
 
 interface HarvestRoundInfo {

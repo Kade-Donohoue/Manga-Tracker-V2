@@ -56,6 +56,16 @@ export interface MangaDetails {
   }[];
   stats: { timestamp: string; value: number; type: string }[];
   recommendationCount: number;
+  /** Tracker pages (MyAnimeList, AniList, ...) the manga's site links to */
+  externalIds: { site: string; label: string; id: string; url: string }[];
+  /** Other entries of the same series (same mangaGroupId) */
+  linked: {
+    mangaId: string;
+    mangaName: string;
+    source: string;
+    urlBase: string;
+    linkLocked: boolean;
+  }[];
 }
 
 const formatTime = (value: unknown) => {
@@ -78,29 +88,40 @@ export default function MangaDetailsDialog({
   mangaId,
   onClose,
   actions,
+  initialTab = 0,
 }: {
   mangaId: string | null;
   onClose: () => void;
+  /** The tab to open on (5: Links) */
+  initialTab?: number;
   /** Extra footer buttons, e.g. "Open in Manga Tools" */
   actions?: (details: MangaDetails) => React.ReactNode;
 }) {
   const [details, setDetails] = React.useState<MangaDetails | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState(0);
+  const [tab, setTab] = React.useState(initialTab);
+  // Bumped to reload after a change made from a tab
+  const [version, setVersion] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!mangaId) return;
+    setTab(initialTab);
+  }, [mangaId, initialTab]);
 
   React.useEffect(() => {
     if (!mangaId) return;
     let cancelled = false;
-    setDetails(null);
     setError(null);
-    setTab(0);
     adminApi<MangaDetails>(`/mangaDetails/${encodeURIComponent(mangaId)}`)
       .then((d) => !cancelled && setDetails(d))
       .catch((err) => !cancelled && setError((err as Error).message));
     return () => {
       cancelled = true;
     };
-  }, [mangaId]);
+  }, [mangaId, version]);
+
+  // A different manga starts from the spinner; a reload keeps showing the old details meanwhile
+  React.useEffect(() => setDetails(null), [mangaId]);
 
   const inconsistent = details?.readers.filter((r) => !r.consistent).length ?? 0;
 
@@ -142,6 +163,7 @@ export default function MangaDetailsDialog({
             />
             <Tab label={`Covers (${details.covers.length})`} />
             <Tab label={`Requests & stats`} />
+            <Tab label={`Links (${details.linked.length})`} />
           </Tabs>
           {tab === 0 && <FieldsTab details={details} />}
           {tab === 1 && (
@@ -158,6 +180,7 @@ export default function MangaDetailsDialog({
           {tab === 2 && <ReadersTab details={details} />}
           {tab === 3 && <CoversTab details={details} />}
           {tab === 4 && <RequestsTab details={details} />}
+          {tab === 5 && <LinksTab details={details} onChanged={() => setVersion((v) => v + 1)} />}
         </>
       )}
     </AppDialog>
@@ -432,6 +455,344 @@ function RequestsTab({ details }: { details: MangaDetails }) {
     </Box>
   );
 }
+
+/**
+ * The series on other sites (src/lib/mangaLinks.ts on the server). Automatic linking matches
+ * tracker IDs, then same title + author; anything linked or unlinked here is locked against it.
+ */
+function LinksTab({ details, onChanged }: { details: MangaDetails; onChanged: () => void }) {
+  const { manga } = details;
+  const locked = manga.linkLocked === true;
+  const [query, setQuery] = React.useState('');
+  const [results, setResults] = React.useState<SearchResult[] | null>(null);
+  const [suggestions, setSuggestions] = React.useState<LinkSuggestion[] | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(null);
+  // A link refused because tracker IDs disagree, offered again with force
+  const [refused, setRefused] = React.useState<{ withMangaId?: string; withUrl?: string } | null>(
+    null
+  );
+
+  const linkedIds = React.useMemo(
+    () => new Set([manga.mangaId, ...details.linked.map((m) => m.mangaId)]),
+    [manga.mangaId, details.linked]
+  );
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setSuggestions(null);
+    adminApi<{ suggestions: LinkSuggestion[] }>(
+      `/mangaLinks/suggestions/${encodeURIComponent(manga.mangaId)}`
+    )
+      .then((r) => !cancelled && setSuggestions(r.suggestions))
+      .catch(() => !cancelled && setSuggestions([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [manga.mangaId, details]);
+
+  const run = async (path: string, body: object) => {
+    setBusy(true);
+    setMessage(null);
+    setRefused(null);
+    try {
+      const result = await adminApi<{ message: string }>(path, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setMessage({ ok: true, text: result.message });
+      onChanged();
+      return true;
+    } catch (err) {
+      const text = (err as Error).message;
+      setMessage({ ok: false, text });
+      return /tracker IDs disagree/.test(text) ? 'conflict' : false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const link = async (target: { withMangaId?: string; withUrl?: string }, force = false) => {
+    const result = await run('/mangaLinks/link', { mangaId: manga.mangaId, ...target, force });
+    if (result === 'conflict') setRefused(target);
+    if (result === true) setResults(null);
+  };
+
+  const isUrl = /^https?:\/\//i.test(query.trim());
+  const search = async () => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    setBusy(true);
+    try {
+      const { data } = await adminApi<{ data: SearchResult[] }>(
+        `/searchManga?q=${encodeURIComponent(q)}`
+      );
+      setResults(data.filter((m) => m.mangaId !== manga.mangaId));
+    } catch (err) {
+      setMessage({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const candidateRow = (
+    m: { mangaId: string; mangaName: string; source: string; urlBase: string },
+    extra?: React.ReactNode
+  ) => {
+    const isLinked = linkedIds.has(m.mangaId);
+    return (
+      <TableRow key={m.mangaId}>
+        <TableCell>
+          {m.mangaName}
+          <Typography variant="caption" color="text.secondary" component="div">
+            {m.mangaId}
+          </Typography>
+        </TableCell>
+        <TableCell>
+          <a href={m.urlBase} target="_blank" rel="noopener noreferrer">
+            {m.source}
+          </a>
+        </TableCell>
+        <TableCell>{extra}</TableCell>
+        <TableCell align="right">
+          {isLinked ? (
+            <Typography variant="caption" color="text.secondary">
+              linked
+            </Typography>
+          ) : (
+            <Button size="small" disabled={busy} onClick={() => link({ withMangaId: m.mangaId })}>
+              Link
+            </Button>
+          )}
+        </TableCell>
+      </TableRow>
+    );
+  };
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+      {message && (
+        <Alert
+          severity={message.ok ? 'success' : 'error'}
+          action={
+            refused ? (
+              <Button
+                color="inherit"
+                size="small"
+                disabled={busy}
+                onClick={() => link(refused, true)}
+              >
+                Link anyway
+              </Button>
+            ) : undefined
+          }
+        >
+          {message.text}
+        </Alert>
+      )}
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+          Tracker IDs
+        </Typography>
+        {details.externalIds.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            None reported by {String(manga.source)} yet (they're read with the cover).
+          </Typography>
+        ) : (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {details.externalIds.map((t) => (
+              <Chip
+                key={t.site}
+                size="small"
+                variant="outlined"
+                label={`${t.label}: ${t.id}`}
+                component="a"
+                href={t.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                clickable
+              />
+            ))}
+          </Box>
+        )}
+      </Box>
+
+      <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5, flexWrap: 'wrap' }}>
+          <Typography variant="subtitle2">Linked entries</Typography>
+          {locked && <Chip size="small" color="warning" label="This one is locked (set by hand)" />}
+          <Box sx={{ ml: 'auto', display: 'flex', gap: 1 }}>
+            {locked && (
+              <Button
+                size="small"
+                disabled={busy}
+                onClick={() => run('/mangaLinks/unlock', { mangaId: manga.mangaId })}
+              >
+                Unlock (back to automatic)
+              </Button>
+            )}
+            {details.linked.length > 0 && (
+              <Button
+                size="small"
+                color="warning"
+                disabled={busy}
+                onClick={() => run('/mangaLinks/unlink', { mangaId: manga.mangaId })}
+              >
+                Unlink this one
+              </Button>
+            )}
+          </Box>
+        </Box>
+        {details.linked.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Not linked to anything.
+          </Typography>
+        ) : (
+          <Table size="small">
+            <TableBody>
+              {details.linked.map((m) => (
+                <TableRow key={m.mangaId}>
+                  <TableCell>
+                    {m.mangaName}
+                    <Typography variant="caption" color="text.secondary" component="div">
+                      {m.mangaId}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <a href={m.urlBase} target="_blank" rel="noopener noreferrer">
+                      {m.source}
+                    </a>
+                  </TableCell>
+                  <TableCell>{m.linkLocked ? 'locked' : 'automatic'}</TableCell>
+                  <TableCell align="right">
+                    <Button
+                      size="small"
+                      color="warning"
+                      disabled={busy}
+                      onClick={() => run('/mangaLinks/unlink', { mangaId: m.mangaId })}
+                    >
+                      Unlink
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Box>
+
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+          Possibly the same series
+        </Typography>
+        {suggestions === null ? (
+          <CircularProgress size={18} />
+        ) : suggestions.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            Nothing else shares a tracker ID or title with it.
+          </Typography>
+        ) : (
+          <Table size="small">
+            <TableBody>
+              {suggestions.map((s) =>
+                candidateRow(
+                  s,
+                  <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                    {s.reasons.map((r) => (
+                      <Chip key={r} size="small" variant="outlined" label={r} />
+                    ))}
+                    {s.conflict && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                        label="tracker IDs differ"
+                      />
+                    )}
+                  </Box>
+                )
+              )}
+            </TableBody>
+          </Table>
+        )}
+      </Box>
+
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+          Link by hand
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <TextField
+            size="small"
+            label="Name, manga ID or chapter link"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !isUrl && search()}
+            sx={{ minWidth: 360, flex: 1 }}
+          />
+          {isUrl ? (
+            <Button
+              variant="outlined"
+              disabled={busy}
+              onClick={() => link({ withUrl: query.trim() })}
+            >
+              Link with this chapter's manga
+            </Button>
+          ) : (
+            <Button variant="outlined" disabled={busy || query.trim().length < 2} onClick={search}>
+              Search
+            </Button>
+          )}
+        </Box>
+        {results &&
+          (results.length === 0 ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              No matches.
+            </Typography>
+          ) : (
+            <Table size="small" sx={{ mt: 1 }}>
+              <TableBody>
+                {results.map((m) =>
+                  candidateRow(
+                    m,
+                    <Typography variant="caption" color="text.secondary">
+                      {m.chapterCount} chapters
+                    </Typography>
+                  )
+                )}
+              </TableBody>
+            </Table>
+          ))}
+      </Box>
+
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button
+          disabled={busy || locked}
+          onClick={() => run('/mangaLinks/relink', { mangaId: manga.mangaId })}
+        >
+          Run automatic linking on this manga
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+type SearchResult = {
+  mangaId: string;
+  mangaName: string;
+  source: string;
+  urlBase: string;
+  chapterCount: number;
+};
+
+type LinkSuggestion = {
+  mangaId: string;
+  mangaName: string;
+  source: string;
+  urlBase: string;
+  reasons: string[];
+  conflict: boolean;
+};
 
 /** A manga name that opens its details. */
 export function MangaLink({ name, onOpen }: { name: string; onOpen: () => void }) {

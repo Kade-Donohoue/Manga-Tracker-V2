@@ -6,6 +6,17 @@
  * One storage key per operation avoids read-modify-write races between tabs and the background.
  */
 
+/** The user's entry for the same series from another site (the website's saveManga) */
+export interface DuplicateOf {
+  mangaId: string;
+  mangaName: string;
+  userTitle: string | null;
+  source: string;
+  urlBase: string;
+  currentChap: string;
+  readUrl: string | null;
+}
+
 export type PendingOpStatus = 'working' | 'added' | 'saved' | 'failed' | 'pending';
 
 export interface PendingOp {
@@ -19,6 +30,9 @@ export interface PendingOp {
   /** add: what to poll */
   batchId?: string;
   fetchIds?: string[];
+  /** add: the manga it saved, and the user's entry for the series on another site, if any */
+  mangaId?: string;
+  duplicateOf?: DuplicateOf;
   /** save: the chapter that was finished */
   chapterId?: string;
   error?: string;

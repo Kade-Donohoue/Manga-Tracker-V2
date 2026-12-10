@@ -30,12 +30,16 @@ const UserRequestModal: React.FC<UserRequestModalProps> = ({ open, onClose, mang
   const [isLoading, setIsLoading] = useState(false);
   const [chapterUrl, setChapterUrl] = useState('');
   const [reason, setReason] = useState('');
+  const linking = selectedType?.value === 'linkSites';
   const urlInvalid = chapterUrl.trim() !== '' && !/^https?:\/\/\S+$/i.test(chapterUrl.trim());
 
   const handleRequestSubmission = async () => {
     if (isLoading) return toast.error('Already submitting!');
     if (!selectedType) return toast.error('No Request Type selected!');
     if (urlInvalid) return toast.error('Chapter URL must be a full http(s) link');
+    if (linking && !chapterUrl.trim()) {
+      return toast.error('Give a chapter link from the other site to link with');
+    }
 
     setIsLoading(true);
     const notif = toast.loading('Submitting Request...', { closeOnClick: true, draggable: true });
@@ -94,13 +98,22 @@ const UserRequestModal: React.FC<UserRequestModalProps> = ({ open, onClose, mang
       />
       <TextField
         fullWidth
-        label="Chapter URL (optional)"
-        placeholder="https://… a chapter of this manga"
+        label={linking ? 'Chapter link on the other site' : 'Chapter URL (optional)'}
+        placeholder={
+          linking
+            ? 'https://… a chapter of this series on another site'
+            : 'https://… a chapter of this manga'
+        }
         value={chapterUrl}
         onChange={(e) => setChapterUrl(e.target.value)}
         error={urlInvalid}
+        required={linking}
         helperText={
-          urlInvalid ? 'Enter a full http(s) link' : 'e.g. its new link if the site changed it'
+          urlInvalid
+            ? 'Enter a full http(s) link'
+            : linking
+              ? 'The same series on the site to link it with'
+              : 'e.g. its new link if the site changed it'
         }
       />
       <TextField

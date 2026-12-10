@@ -8,6 +8,7 @@ import { dropdownOption } from '../../../types';
 import { OptionSelect } from '../../../components/inputs/OptionSelect';
 import { useUserCategories } from '../../../hooks/useUserCategories';
 import { fetchPath } from '../../../vars';
+import { submitManga } from '../../../utils';
 import { isMangaUrl } from '../../../supportedSites';
 
 interface BookmarkNode {
@@ -54,19 +55,10 @@ export default function AddBookmarksTab() {
     }
 
     try {
-      const res = await fetch(`${fetchPath}/api/data/add/addManga`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userCat: selectedCat?.value, urls: currentUrls }),
-      });
-
-      if (!res.ok) throw new Error('Internal Server Error');
-      const { results }: { results: { url: string; message: string; success: boolean }[] } =
-        await res.json();
-
-      let addedCount = 0;
-      const errors: string[] = [];
-      results.forEach((m) => (m.success ? addedCount++ : errors.push(`${m.url}: ${m.message}`)));
+      // Queues the adds and waits for them; duplicates of manga read elsewhere get a popup
+      const failed = await submitManga(currentUrls, selectedCat?.value || 'reading');
+      const addedCount = currentUrls.length - failed.length;
+      const errors = failed.map((m) => `${m.url}: ${m.message}`);
 
       setAddedMangaCount(addedCount);
       setErrorList(errors);

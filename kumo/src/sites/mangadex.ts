@@ -1,4 +1,4 @@
-import { createJobLogger, match, pickMetadata, titleList } from '../util';
+import { createJobLogger, match, pickMetadata, titleList, trackerIds } from '../util';
 import { createSiteWorker } from '../jobs';
 import { isCoverCheckDue } from '../hashing';
 import { settings, siteSettings } from '../settings';
@@ -249,6 +249,8 @@ export async function getManga(
       ]),
       description: pickMetadata(description, job.data.description),
       source: 'mangadex',
+      // The manga's own MangaDex ID too: other sites link to it
+      externalIds: trackerIds({ ...overViewData.data.attributes.links, md: mangaId }),
     };
   } catch (err) {
     jobLog(`Error: ${err}`);
@@ -343,10 +345,8 @@ type overViewData = {
       altTitles: { [key: string]: string }[];
       description: { [key: string]: string };
       isLocked: true;
-      links: {
-        property1: 'string';
-        property2: 'string';
-      };
+      /** Tracker IDs by key (al, mal, mu, kt, ap, raw, ...); null when the manga has none */
+      links: Record<string, string> | null;
       originalLanguage: string;
       lastVolume: string;
       lastChapter: string;

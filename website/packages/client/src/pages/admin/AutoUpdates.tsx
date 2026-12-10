@@ -13,6 +13,7 @@ import {
   LinearProgress,
   Stack,
   Typography,
+  Tooltip,
 } from '@mui/material';
 import { adminApi } from './adminApi';
 import { clockTime, formatCountdown, useNow } from '../../hooks/useNextRefresh';
@@ -143,8 +144,8 @@ function NextRunCountdown({ schedule }: { schedule: Status['schedule'] }) {
       </Typography>
       {schedule.pattern && (
         <Typography variant="caption" color="text.secondary" sx={{ width: '100%' }}>
-          Schedule <code>{schedule.pattern}</code> ({schedule.timezone}); set with autoUpdate.schedule
-          in Kumo&apos;s config
+          Schedule <code>{schedule.pattern}</code> ({schedule.timezone}); set with
+          autoUpdate.schedule in Kumo&apos;s config
         </Typography>
       )}
     </Box>
@@ -159,7 +160,9 @@ const duration = (from: number, to: number) => {
 function OptionChips({ options }: { options: RunOptions }) {
   const chips = [
     ...FLAGS.filter((f) => f.key !== 'updateSourceIds' && options[f.key]).map((f) => f.label),
-    ...(options.updateSourceIds !== undefined ? [`Source ID changes ${options.updateSourceIds ? 'on' : 'off'}`] : []),
+    ...(options.updateSourceIds !== undefined
+      ? [`Source ID changes ${options.updateSourceIds ? 'on' : 'off'}`]
+      : []),
     ...(options.sites?.length ? [`Only ${options.sites.map(siteLabel).join(', ')}`] : []),
   ];
   if (!chips.length) return null;
@@ -178,6 +181,7 @@ export default function AutoUpdates() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<Feedback>(null);
   const [starting, setStarting] = React.useState(false);
+  const [linking, setLinking] = React.useState(false);
   const [options, setOptions] = React.useState<RunOptions>({});
   /** Sites left out of the run; empty = all */
   const [excluded, setExcluded] = React.useState<string[]>([]);
@@ -204,6 +208,28 @@ export default function AutoUpdates() {
 
   const sourceIdsOn = options.updateSourceIds ?? status?.defaults.updateSourceIds ?? false;
   const selectedSites = (status?.sites ?? []).filter((s) => !excluded.includes(s));
+
+  /** Cross-site linking over every manga (src/lib/mangaLinks.ts); quick, no scraping */
+  const relinkAll = async () => {
+    setLinking(true);
+    setFeedback(null);
+    try {
+      const r = await adminApi<{ changed: number }>('/mangaLinks/relinkAll', {
+        method: 'POST',
+        body: '{}',
+      });
+      setFeedback({
+        severity: 'success',
+        text: r.changed
+          ? `Automatic linking linked ${r.changed} manga across sites.`
+          : 'Automatic linking found nothing new to link.',
+      });
+    } catch (err) {
+      setFeedback({ severity: 'error', text: (err as Error).message });
+    } finally {
+      setLinking(false);
+    }
+  };
 
   const start = async () => {
     setStarting(true);
@@ -297,7 +323,13 @@ export default function AutoUpdates() {
                   <Chip
                     size="small"
                     label={last.state ?? 'unknown'}
-                    color={last.state === 'completed' ? 'success' : last.state === 'failed' ? 'error' : 'default'}
+                    color={
+                      last.state === 'completed'
+                        ? 'success'
+                        : last.state === 'failed'
+                          ? 'error'
+                          : 'default'
+                    }
                   />
                 </Box>
                 <Typography variant="body2" color="text.secondary">
@@ -309,10 +341,15 @@ export default function AutoUpdates() {
                   <Typography variant="body2">
                     {/* Kumo's `total` counts only the successful ones; failures are on top */}
                     {last.result.successfulCount ?? 0}/
-                    {(last.result.successfulCount ?? 0) + (last.result.failedCount ?? 0)} manga checked
+                    {(last.result.successfulCount ?? 0) + (last.result.failedCount ?? 0)} manga
+                    checked
                     {last.result.failedCount ? `, ${last.result.failedCount} failed` : ''}
-                    {last.result.savedImageCount ? `, ${last.result.savedImageCount} covers saved` : ''}
-                    {last.result.failedImageCount ? `, ${last.result.failedImageCount} cover uploads failed` : ''}
+                    {last.result.savedImageCount
+                      ? `, ${last.result.savedImageCount} covers saved`
+                      : ''}
+                    {last.result.failedImageCount
+                      ? `, ${last.result.failedImageCount} cover uploads failed`
+                      : ''}
                   </Typography>
                 )}
                 {last.error && (
@@ -340,16 +377,23 @@ export default function AutoUpdates() {
                       }
                       label={f.label}
                     />
-                    <Typography variant="caption" color="text.secondary" component="div" sx={{ ml: 4, mt: -0.75 }}>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      component="div"
+                      sx={{ ml: 4, mt: -0.75 }}
+                    >
                       {f.help}
-                      {f.key === 'updateSourceIds' && ` Kumo's default: ${status.defaults.updateSourceIds ? 'on' : 'off'}.`}
+                      {f.key === 'updateSourceIds' &&
+                        ` Kumo's default: ${status.defaults.updateSourceIds ? 'on' : 'off'}.`}
                     </Typography>
                   </Box>
                 ))}
               </Stack>
 
               <Typography variant="body2" sx={{ mt: 1.5, mb: 0.5 }}>
-                Sites {excluded.length ? `(${selectedSites.length} of ${status.sites.length})` : '(all)'}
+                Sites{' '}
+                {excluded.length ? `(${selectedSites.length} of ${status.sites.length})` : '(all)'}
               </Typography>
               <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
                 {status.sites.map((site) => {
@@ -369,7 +413,11 @@ export default function AutoUpdates() {
               </Box>
 
               {feedback && (
-                <Alert severity={feedback.severity} sx={{ mt: 2 }} onClose={() => setFeedback(null)}>
+                <Alert
+                  severity={feedback.severity}
+                  sx={{ mt: 2 }}
+                  onClose={() => setFeedback(null)}
+                >
                   {feedback.text}
                 </Alert>
               )}
@@ -391,6 +439,13 @@ export default function AutoUpdates() {
                 >
                   Reset options
                 </Button>
+                <Tooltip title="Link the same series across sites by tracker IDs, then title and author. Runs on every manga, no scraping; entries locked by hand are left alone.">
+                  <span style={{ marginLeft: 'auto' }}>
+                    <Button variant="outlined" onClick={relinkAll} disabled={linking}>
+                      {linking ? 'Linking…' : 'Run cross-site linking'}
+                    </Button>
+                  </span>
+                </Tooltip>
               </Box>
             </Box>
           </Stack>

@@ -13,6 +13,7 @@ import {
   putOp,
   removeOp,
   updateOp,
+  type DuplicateOf,
   type PendingOp,
 } from '../shared/pendingOps';
 import type { Message } from '../shared/messaging';
@@ -258,13 +259,93 @@ async function isTrackingManga(
     /** Chapter numbers parallel to slugList (missing from older backends) */
     chapterTextList?: string[];
   };
+  linked: LinkedManga | null;
 }> {
   const response = await sendMessageToBackground({
     type: 'CHECK_TRACKING',
     payload: { sourceId, siteName },
   });
 
-  return { isTracking: response?.isTracking, mangaData: response?.mangaData };
+  return {
+    isTracking: response?.isTracking,
+    mangaData: response?.mangaData,
+    linked: response?.linked ?? null,
+  };
+}
+
+/** The same series, tracked by the user from another site */
+type LinkedManga = {
+  mangaId: string;
+  mangaName: string;
+  userTitle: string | null;
+  source: string;
+  currentChap: string;
+};
+
+const SOURCE_NAMES: Record<string, string> = {
+  mangadex: 'MangaDex',
+  asura: 'Asura Scans',
+  comix: 'Comix',
+  mangaDotNet: 'MangaDot',
+  mangafire: 'MangaFire',
+  manganato: 'Manganato',
+};
+
+/**
+ * The add turned out to be a series the user already reads on another site: stay there (drop the
+ * new entry), move here, or report that they aren't the same series. Ignoring it keeps both.
+ */
+async function askAboutDuplicate(
+  op: PendingOp,
+  newMangaId: string,
+  duplicateOf: DuplicateOf,
+  here: boolean
+) {
+  const oldSite = SOURCE_NAMES[duplicateOf.source] ?? duplicateOf.source;
+  const name = duplicateOf.userTitle || duplicateOf.mangaName;
+  const choice = await createTrackingPrompt(name, op.sourceId, {
+    heading: "You're already reading this",
+    description:
+      `You read “${name}” on ${oldSite}` +
+      (duplicateOf.currentChap ? ` (Ch. ${duplicateOf.currentChap})` : '') +
+      ` and just added it here too. Keep one? Your place, category and title carry over.`,
+    link: duplicateOf.readUrl ? { href: duplicateOf.readUrl, label: `Open on ${oldSite}` } : undefined,
+    never: 'Report issue',
+    cancel: `Stay on ${oldSite}`,
+    confirm: 'Move here',
+  });
+  const resolution = choice === 'never' ? 'report' : choice === 'later' ? 'stay' : 'move';
+
+  const response = await sendMessageToBackground({
+    type: 'RESOLVE_DUPLICATE',
+    payload: { newMangaId, oldMangaId: duplicateOf.mangaId, choice: resolution },
+  });
+  if (!response?.ok) {
+    showNotification(`Couldn't update your list: ${response?.error || 'unknown error'}`, 'error', 6000);
+    return;
+  }
+  if (resolution === 'stay') {
+    showNotification(`Kept reading on ${oldSite}`, 'success');
+    if (here) updateTrackingIndicator('watching');
+  } else if (resolution === 'move') {
+    showNotification(`Now reading "${name}" here`, 'success');
+  } else {
+    showNotification('Reported. Both stay in your list until an admin looks at it.', 'info', 5000);
+  }
+}
+
+/** The prompt's wording when the manga is tracked from another site: switch instead of add */
+function switchPromptText(linked: LinkedManga | null): PromptText | undefined {
+  if (!linked) return undefined;
+  return {
+    heading: 'Switch sites?',
+    description:
+      `You track “${linked.userTitle || linked.mangaName}” on ` +
+      `${SOURCE_NAMES[linked.source] ?? linked.source}` +
+      (linked.currentChap ? ` (Ch. ${linked.currentChap})` : '') +
+      '. Track it here instead? Your place, category and title carry over.',
+    confirm: 'Switch here',
+  };
 }
 
 /**
@@ -337,7 +418,13 @@ async function pollAddOp(op: PendingOp) {
       { startedAt: op.startedAt, maxWaitMs: OP_MAX_AGE_MS.add }
     );
     if (!outcome) return; // finished elsewhere or removed
-    if (outcome.state === 'added') await finishOp(op.id, { status: 'added' });
+    if (outcome.state === 'added') {
+      await finishOp(op.id, {
+        status: 'added',
+        mangaId: outcome.mangaId,
+        duplicateOf: outcome.duplicateOf,
+      });
+    }
     else if (outcome.state === 'failed') await finishOp(op.id, { status: 'failed', error: outcome.error });
     else await finishOp(op.id, { status: 'pending' });
   } catch (error) {
@@ -360,7 +447,10 @@ async function reportOp(op: PendingOp) {
   const name = op.title || op.sourceId;
 
   if (op.kind === 'add') {
-    if (op.status === 'added') {
+    if (op.status === 'added' && op.duplicateOf && op.mangaId) {
+      if (here) updateTrackingIndicator('tracking');
+      void askAboutDuplicate(op, op.mangaId, op.duplicateOf, here);
+    } else if (op.status === 'added') {
       showNotification(`📚 "${name}" added to your list!`, 'success');
       if (here) updateTrackingIndicator('tracking');
     } else if (op.status === 'failed') {
@@ -442,7 +532,8 @@ async function startAdd(
   url: string,
   title: string,
   currentPage = 0,
-  totalPages = 0
+  totalPages = 0,
+  switchFrom?: string
 ) {
   const op: PendingOp = {
     id: newOpId('add'),
@@ -459,7 +550,17 @@ async function startAdd(
 
   const response = await sendMessageToBackground({
     type: 'ADD_TRACKING',
-    payload: { sourceId, siteName, url, currentPage, totalPages, title, userCat: 'reading', opId: op.id },
+    payload: {
+      sourceId,
+      siteName,
+      url,
+      currentPage,
+      totalPages,
+      title,
+      userCat: 'reading',
+      switchFrom,
+      opId: op.id,
+    },
   });
   // The background records rejections on the op; no response at all means it never got there
   if (response === undefined) {
@@ -508,7 +609,23 @@ async function startSave(
 
 type TrackingPromptChoice = 'track' | 'later' | 'never';
 
-function createTrackingPrompt(title: string, sourceId: string): Promise<TrackingPromptChoice> {
+/** Wording for a "switch sites" prompt instead of the usual "track this" one */
+type PromptText = {
+  heading: string;
+  description: string;
+  confirm: string;
+  /** Labels for the other two buttons (default "Not now" / "Don't ask again") */
+  cancel?: string;
+  never?: string;
+  /** A link shown under the description */
+  link?: { href: string; label: string };
+};
+
+function createTrackingPrompt(
+  title: string,
+  sourceId: string,
+  text?: PromptText
+): Promise<TrackingPromptChoice> {
   return new Promise((resolve) => {
     const host = document.createElement('div');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -579,6 +696,12 @@ function createTrackingPrompt(title: string, sourceId: string): Promise<Tracking
       button:hover {
         filter: brightness(1.08);
       }
+      .link {
+        font-size: 13px;
+        color: #93c5fd;
+        text-decoration: underline;
+        width: fit-content;
+      }
     `;
 
     const banner = document.createElement('div');
@@ -586,29 +709,40 @@ function createTrackingPrompt(title: string, sourceId: string): Promise<Tracking
 
     const heading = document.createElement('div');
     heading.className = 'title';
-    heading.textContent = 'Track this manga?';
+    heading.textContent = text?.heading ?? 'Track this manga?';
 
     const description = document.createElement('div');
     description.className = 'description';
-    description.textContent = `Would you like to start tracking “${title || sourceId}”?`;
+    description.textContent =
+      text?.description ?? `Would you like to start tracking “${title || sourceId}”?`;
 
     const buttons = document.createElement('div');
     buttons.className = 'buttons';
 
     const neverButton = document.createElement('button');
     neverButton.className = 'never';
-    neverButton.textContent = "Don't ask again";
+    neverButton.textContent = text?.never ?? "Don't ask again";
 
     const cancelButton = document.createElement('button');
     cancelButton.className = 'cancel';
-    cancelButton.textContent = 'Not now';
+    cancelButton.textContent = text?.cancel ?? 'Not now';
 
     const confirmButton = document.createElement('button');
     confirmButton.className = 'confirm';
-    confirmButton.textContent = 'Start tracking';
+    confirmButton.textContent = text?.confirm ?? 'Start tracking';
 
     buttons.append(neverButton, cancelButton, confirmButton);
-    banner.append(heading, description, buttons);
+    banner.append(heading, description);
+    if (text?.link) {
+      const link = document.createElement('a');
+      link.className = 'link';
+      link.href = text.link.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = text.link.label;
+      banner.append(link);
+    }
+    banner.append(buttons);
     shadow.append(style, banner);
     document.documentElement.appendChild(host);
 
@@ -676,7 +810,8 @@ async function askStartTracking(
   title: string,
   sourceId: string,
   siteName: string,
-  force = false
+  force = false,
+  text?: PromptText
 ): Promise<boolean> {
   const key = promptKey(siteName, sourceId);
 
@@ -691,7 +826,7 @@ async function askStartTracking(
     }
   }
 
-  const choice = await createTrackingPrompt(title, sourceId);
+  const choice = await createTrackingPrompt(title, sourceId, text);
   if (choice === 'never') {
     await setPromptMuted(key, true);
     showNotification(
@@ -801,7 +936,7 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
   const timeSpent = data.timeSpent ?? 0;
 
   try {
-    const { isTracking, mangaData } = await isTrackingManga(sourceId, siteName);
+    const { isTracking, mangaData, linked } = await isTrackingManga(sourceId, siteName);
 
     if (isTracking) {
       updateTrackingIndicator('checking');
@@ -867,15 +1002,27 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
       return;
     }
 
-    const shouldTrack = await askStartTracking(title, sourceId, siteName);
+    // Tracked from another site: offer to move it here instead of adding a second entry
+    const shouldTrack = await askStartTracking(
+      title,
+      sourceId,
+      siteName,
+      false,
+      switchPromptText(linked)
+    );
     if (!shouldTrack) {
       logger.info('Not tracking manga', sourceId);
       return;
     }
 
-    logger.info('Starting tracking for manga', { sourceId, siteName, title });
+    logger.info('Starting tracking for manga', {
+      sourceId,
+      siteName,
+      title,
+      switchFrom: linked?.mangaId,
+    });
     updateTrackingIndicator('watching');
-    await startAdd(sourceId, siteName, url, title, currentPage, totalPages);
+    await startAdd(sourceId, siteName, url, title, currentPage, totalPages, linked?.mangaId);
   } catch (error) {
     logger.error('Tracking server communication failed', error);
     if (indicatorBase === 'checking') updateTrackingIndicator('watching');
@@ -1090,15 +1237,23 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
           return;
         }
 
+        const siteName = adapter?.getSiteName?.() ?? '';
+        const { linked } = await isTrackingManga(sourceId, siteName || 'unknown');
         // Asked for explicitly from the popup, so show it even if this manga's prompt was muted
-        const should = await askStartTracking(title, sourceId, adapter?.getSiteName?.() ?? '', true);
+        const should = await askStartTracking(
+          title,
+          sourceId,
+          siteName,
+          true,
+          switchPromptText(linked)
+        );
         if (!should) {
           sendResponse({ started: false });
           return;
         }
 
         // The popup closes long before an add finishes; progress shows on the page
-        await startAdd(sourceId, adapter?.getSiteName?.() ?? '', location.href, title);
+        await startAdd(sourceId, siteName, location.href, title, 0, 0, linked?.mangaId);
         sendResponse({ started: true });
         return;
       }

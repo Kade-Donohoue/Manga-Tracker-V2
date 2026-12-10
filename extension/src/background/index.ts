@@ -50,8 +50,12 @@ async function fetchUserCategories() {
   return sendPost('/api/data/pull/pullUserCategories', {});
 }
 
-async function addManga(url: string, userCat: string) {
-  return sendPost('/api/data/add/addManga', { urls: [url], userCat });
+async function addManga(url: string, userCat: string, switchFrom?: string) {
+  return sendPost('/api/data/add/addManga', {
+    urls: [url],
+    userCat,
+    ...(switchFrom && { switchFrom }),
+  });
 }
 
 async function checkAddStatus(batchId: string, fetchIds: string[]) {
@@ -107,6 +111,8 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         sendResponse({
           isTracking: response.ok && response.data?.tracking === true,
           mangaData: response.data?.tracked,
+          // The same series tracked from another site (missing from older backends)
+          linked: response.data?.linked ?? null,
         });
         return;
       }
@@ -131,7 +137,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
       if (msg.type === 'ADD_TRACKING') {
         const { opId } = msg.payload;
         const userCat = msg.payload.userCat ?? 'reading';
-        const addResponse = await addManga(msg.payload.url, userCat);
+        const addResponse = await addManga(msg.payload.url, userCat, msg.payload.switchFrom);
 
         if (!addResponse.ok) {
           const error = addResponse.data?.message || `HTTP ${addResponse.status}`;
@@ -157,6 +163,16 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         // Pages waiting on this add (including ones loaded after it started) poll with these
         if (opId) await updateOp(opId, { batchId, fetchIds });
         sendResponse({ success: true, batchId, fetchIds });
+        return;
+      }
+
+      if (msg.type === 'RESOLVE_DUPLICATE') {
+        const response = await sendPost('/api/data/update/resolveDuplicate', msg.payload);
+        if (response.ok) await notifySite('manga');
+        sendResponse({
+          ok: response.ok,
+          error: response.ok ? undefined : response.data?.message || `HTTP ${response.status}`,
+        });
         return;
       }
 

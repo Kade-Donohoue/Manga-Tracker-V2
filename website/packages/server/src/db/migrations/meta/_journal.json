@@ -113,6 +113,20 @@
       "when": 1796263974428,
       "tag": "0015_reading_times",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1796506115076,
+      "tag": "0016_cross_site_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796517260697,
+      "tag": "0017_user_cover_source",
+      "breakpoints": true
     }
   ]
 }
