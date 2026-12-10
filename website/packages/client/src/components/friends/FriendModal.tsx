@@ -4,6 +4,7 @@ import { friend, mangaDetails } from '../../types'; // Update path if needed
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
 import { finishToast } from '../../notify';
+import { siteForUrl } from '../../supportedSites';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserStatCards, UserStats } from '../statcard';
 import AddTrackedManga from '../AddTrackedManga';
@@ -41,6 +42,13 @@ type friendManga = {
   urlBase: string;
   slugList: string[];
   chapterTextList: string[];
+  /** Received only: the user already reads this series, maybe on another site (newer servers) */
+  alreadyTracking?: {
+    mangaId: string;
+    source: string;
+    urlBase: string;
+    currentChap: string;
+  } | null;
 };
 type friendData = {
   recomendations: {
@@ -263,21 +271,42 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
                     <RecCard
                       key={manga.mangaId}
                       manga={manga}
-                      subtitle={`${manga.chapterTextList.length} chapters`}
+                      subtitle={
+                        manga.alreadyTracking
+                          ? `In your list · ${siteForUrl(manga.alreadyTracking.urlBase).name}` +
+                            (manga.alreadyTracking.currentChap
+                              ? ` · Ch. ${manga.alreadyTracking.currentChap}`
+                              : '')
+                          : `${manga.chapterTextList.length} chapters`
+                      }
                       onOpen={() => openManga(manga)}
                       onMenu={(e) => handleMenuOpenRec(e, manga)}
                       primaryAction={
-                        <Button
-                          size="small"
-                          variant="contained"
-                          fullWidth
-                          onClick={() => {
-                            setSelectedManga(manga);
-                            setAddModalOpen(true);
-                          }}
-                        >
-                          Track
-                        </Button>
+                        // Already reading it: nothing to add, so just clear it (counts as accepted)
+                        manga.alreadyTracking ? (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            fullWidth
+                            onClick={() =>
+                              updateStatus(manga.id, friend ? friend.userID : '', 'accepted')
+                            }
+                          >
+                            Dismiss
+                          </Button>
+                        ) : (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            fullWidth
+                            onClick={() => {
+                              setSelectedManga(manga);
+                              setAddModalOpen(true);
+                            }}
+                          >
+                            Track
+                          </Button>
+                        )
                       }
                     />
                   ))}

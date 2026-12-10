@@ -13,11 +13,23 @@ import {
 } from '@/schemas/zodSchemas';
 import { cond, friendPairCondition, getLiveUserStats } from '@/utils';
 import { getReadingStreaks } from '@/lib/userActivity';
+import { trackedInSeries } from '@/lib/mangaLinks';
 import { zValidator } from '@hono/zod-validator';
 import { User } from 'better-auth';
 import { and, eq, inArray, ne, or, sql, sum } from 'drizzle-orm';
 
 const friendsRouter = createRouter();
+
+/** Display names of the sites (mangaData.source) */
+const SOURCE_NAMES: Record<string, string> = {
+  mangadex: 'MangaDex',
+  asura: 'Asura Scans',
+  comix: 'Comix',
+  mangaDotNet: 'MangaDot',
+  mangafire: 'MangaFire',
+  manganato: 'Manganato',
+};
+const sourceName = (source: string) => SOURCE_NAMES[source] ?? source;
 
 friendsRouter.use('*', requireAuth);
 
@@ -323,9 +335,45 @@ friendsRouter.post('/recomendManga', zValidator('json', recomendMangaSchema), as
   if (!(await areFriends(db, currentUser.id, friendId)))
     return c.json({ message: 'You can only recommend manga to friends' }, 403);
 
-  await db
-    .insert(recommendations)
-    .values({ receiverId: friendId, recommenderId: currentUser.id, mangaId: mangaId });
+  // They already read it (on any site). Only said when it's in a public category; otherwise
+  // the recommendation goes through like any other, so their private reading stays private.
+  const theirs = await trackedInSeries(db, friendId, mangaId, { publicOnly: true });
+  if (theirs) {
+    const friend = await db
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, friendId))
+      .get();
+    const site = theirs.mangaId === mangaId ? '' : ` (on ${sourceName(theirs.source)})`;
+    return c.json({ message: `${friend?.name ?? 'They'} already reads this${site}` }, 409);
+  }
+
+  // One recommendation per manga per friend. A canceled or declined one can be sent again.
+  const existing = await db
+    .select({ id: recommendations.id, status: recommendations.status })
+    .from(recommendations)
+    .where(
+      and(
+        eq(recommendations.recommenderId, currentUser.id),
+        eq(recommendations.receiverId, friendId),
+        eq(recommendations.mangaId, mangaId)
+      )
+    )
+    .get();
+  if (existing && existing.status !== 'canceled' && existing.status !== 'declined') {
+    return c.json({ message: 'Already recommended' }, 409);
+  }
+
+  if (existing) {
+    await db
+      .update(recommendations)
+      .set({ status: 'pending', createdAt: sql`CURRENT_TIMESTAMP` })
+      .where(eq(recommendations.id, existing.id));
+  } else {
+    await db
+      .insert(recommendations)
+      .values({ receiverId: friendId, recommenderId: currentUser.id, mangaId: mangaId });
+  }
 
   await bumpSync(db, [currentUser.id, friendId], 'friends', c.var.log);
 
@@ -396,6 +444,16 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
       )
     );
 
+  // Recommendations for a series the user already reads (on any site): shown as such, with a
+  // dismiss instead of an add. The user's own data, so private entries count.
+  const alreadyTracking = new Map(
+    await Promise.all(
+      received.map(
+        async (r) => [r.id, await trackedInSeries(db, currentUser.id, r.mangaId)] as const
+      )
+    )
+  );
+
   //
   // 2. Fetch recommendations SENT to the friend by the user
   //
@@ -439,7 +497,24 @@ friendsRouter.post('getFriendDetails', zValidator('json', getFriendDetailsSchema
     {
       message: 'Success!',
       data: {
-        recomendations: { received: received.map(splitLists), sent: sent.map(splitLists) },
+        recomendations: {
+          received: received.map((r) => {
+            const mine = alreadyTracking.get(r.id);
+            return {
+              ...splitLists(r),
+              /** The user already reads this series; null otherwise */
+              alreadyTracking: mine
+                ? {
+                    mangaId: mine.mangaId,
+                    source: mine.source,
+                    urlBase: mine.urlBase,
+                    currentChap: mine.currentChap,
+                  }
+                : null,
+            };
+          }),
+          sent: sent.map(splitLists),
+        },
         stats: stats.userStats,
         streaks,
       },

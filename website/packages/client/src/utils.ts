@@ -1,5 +1,6 @@
 import { dropdownOption, mangaDetails } from './types';
 import { fetchPath } from './vars';
+import { DuplicateAdd, reportDuplicateAdd } from './duplicateAdds';
 
 /**
  * calculates how long ago a event happened and returns it in a human readable form
@@ -63,8 +64,11 @@ export function checkFilter(
 type MangaStatus = {
   status: {
     fetchId: string;
-    status: 'processing' | 'failed' | 'success';
+    status: 'processing' | 'failed' | 'Success' | 'unknown';
     url: string;
+    mangaId?: string;
+    /** Already read on another site (see DuplicateAddDialog) */
+    duplicateOf?: DuplicateAdd['duplicateOf'];
   }[];
 };
 
@@ -73,6 +77,7 @@ type MangaError = {
   message: string;
 };
 
+/** Add manga by chapter URL and wait for the scrapes to finish */
 export async function submitManga(urls: string[], category: string): Promise<MangaError[]> {
   if (!urls || urls.length === 0) return [];
 
@@ -83,14 +88,24 @@ export async function submitManga(urls: string[], category: string): Promise<Man
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ urls, userCat: category }),
     });
-    if (!addResp.ok) throw new Error('Failed to submit manga');
+    if (!addResp.ok) {
+      const body = (await addResp.json().catch(() => ({}))) as { message?: string };
+      throw new Error(body.message || 'Failed to submit manga');
+    }
 
-    const added: { batchId: string; enqueued: { fetchId: string; url: string }[]; rejected: {} } =
-      await addResp.json();
+    const added: {
+      batchId: string;
+      enqueued: { fetchId: string; url: string }[];
+      rejected?: { url: string; reason: string }[];
+    } = await addResp.json();
     const fetchIds = added.enqueued.map((a) => a.fetchId);
+    const rejected = (added.rejected ?? []).map((r) => ({ url: r.url, message: r.reason }));
+    // Nothing queued (unsupported site, bad link): nothing to wait for
+    if (fetchIds.length === 0) return rejected;
 
     // Step 2: poll checkStatus until all complete
     const errorLog: MangaError[] = [];
+    const reportedDuplicates = new Set<string>();
     const pollStatus = async (): Promise<void> => {
       const statusResp = await fetch(`${fetchPath}/api/data/add/checkStatus`, {
         method: 'POST',
@@ -106,6 +121,16 @@ export async function submitManga(urls: string[], category: string): Promise<Man
       for (const s of statuses.status) {
         if (s.status === 'failed') errorLog.push({ url: s.url, message: 'Failed to add manga' });
         if (s.status === 'processing') pending = true;
+        // Asked about once per add; finished adds repeat in every later poll
+        if (s.duplicateOf && s.mangaId && !reportedDuplicates.has(s.fetchId)) {
+          reportedDuplicates.add(s.fetchId);
+          reportDuplicateAdd({
+            fetchId: s.fetchId,
+            newMangaId: s.mangaId,
+            url: s.url,
+            duplicateOf: s.duplicateOf,
+          });
+        }
       }
 
       if (pending) {
@@ -116,7 +141,7 @@ export async function submitManga(urls: string[], category: string): Promise<Man
 
     await pollStatus();
 
-    return errorLog;
+    return [...rejected, ...errorLog];
   } catch (err: any) {
     console.error(err);
     return urls.map((url) => ({ url, message: err.message || 'Unknown error' }));

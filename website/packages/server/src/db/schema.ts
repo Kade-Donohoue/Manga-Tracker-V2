@@ -126,6 +126,12 @@ export const userData = sqliteTable(
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
     userCoverIndex: integer('userCoverIndex').notNull().default(-1),
+    /**
+     * Whose covers userCoverIndex counts in: another site's entry of the same series (see
+     * src/lib/mangaLinks.ts), so a reader can pick from a site with more covers. Null: this
+     * manga's own. No foreign key: the admin merge, the only place a manga is deleted, resets it.
+     */
+    userCoverMangaId: text('userCoverMangaId'),
   },
   (table) => [primaryKey({ columns: [table.userID, table.mangaId] })]
 );
@@ -137,7 +143,16 @@ export const mangaData = sqliteTable(
     mangaName: text('mangaName').notNull(),
     urlBase: text('urlBase').notNull(),
     source: text('source').notNull().default('Temp'),
+    /**
+     * Shared by every entry of the same series on different sites (see src/lib/mangaLinks.ts).
+     * NULL = not linked to anything.
+     */
     mangaGroupId: text('mangaGroupId'),
+    /**
+     * An admin set this manga's group by hand (linked or unlinked it); automatic linking leaves
+     * its group alone.
+     */
+    linkLocked: integer('linkLocked', { mode: 'boolean' }).notNull().default(false),
     slugList: text('slugList').notNull(),
     chapterTextList: text('chapterTextList').notNull(),
     latestChapterText: real('latestChapterText').notNull(),
@@ -165,8 +180,29 @@ export const mangaData = sqliteTable(
      * the site's "last chapter uploaded" time against it to skip walking an unchanged list.
      */
     chaptersCheckedAt: text('chaptersCheckedAt'),
-  }
+  },
   // (table) => [unique('mangaData_Unique').on(table.sourceId, table.source)] // got tired fighting migration will get working later... maybe
+  (table) => [index('mangaData_group_idx').on(table.mangaGroupId)]
+);
+
+/**
+ * IDs of a manga on tracker sites (MyAnimeList, AniList, MangaUpdates, ...), as reported by the
+ * site it was scraped from. Entries on different sites that share one are the same series (see
+ * src/lib/mangaLinks.ts). Keys are listed in EXTERNAL_ID_SITES (src/lib/externalIds.ts).
+ */
+export const mangaExternalIds = sqliteTable(
+  'mangaExternalIds',
+  {
+    mangaId: text('mangaId')
+      .notNull()
+      .references(() => mangaData.mangaId, { onDelete: 'cascade' }),
+    site: text('site').notNull(),
+    externalId: text('externalId').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.mangaId, t.site] }),
+    index('mangaExternalIds_lookup_idx').on(t.site, t.externalId),
+  ]
 );
 
 export const userCategories = sqliteTable(
@@ -293,9 +329,14 @@ export const userRequests = sqliteTable(
       .notNull()
       .references(() => mangaData.mangaId),
     type: text('type', {
-      enum: ['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites'],
+      // linkSites: chapterUrl is the same series on another site, to link it with.
+      // unlinkSites: chapterUrl is an entry this one was linked with by mistake.
+      enum: ['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites', 'unlinkSites'],
     }).notNull(),
-    /** A chapter URL the user gave (e.g. after the site changed the manga's link) */
+    /**
+     * A chapter URL the user gave: the manga's new link (fullUpdate), or the other site's entry
+     * (linkSites, unlinkSites)
+     */
     chapterUrl: text('chapterUrl'),
     submittedTime: integer('submittedTime').notNull(),
     completedTime: integer('completedTime'),

@@ -27,7 +27,12 @@ export const updateCurrentIndexSchema = updateMangaIndexSchema.extend({
 
 export const userStatsRequestSchema = z.object({
   /** The reader's `Date.getTimezoneOffset()` in minutes, so days follow their local midnight. */
-  tzOffset: z.number().int().min(-14 * 60).max(14 * 60).default(0),
+  tzOffset: z
+    .number()
+    .int()
+    .min(-14 * 60)
+    .max(14 * 60)
+    .default(0),
 });
 
 export const updateMangaTitleSchema = z.object({
@@ -62,7 +67,12 @@ export const recomendMangaSchema = z.object({
 export const getFriendDetailsSchema = z.object({
   friendId: z.string(),
   /** Viewer's `Date.getTimezoneOffset()`: the friend's streak days use the viewer's midnight. */
-  tzOffset: z.number().int().min(-14 * 60).max(14 * 60).default(0),
+  tzOffset: z
+    .number()
+    .int()
+    .min(-14 * 60)
+    .max(14 * 60)
+    .default(0),
 });
 
 export const getUserIdSchema = z.object({
@@ -115,6 +125,11 @@ export const friendDetailsSchema = z.object({
 export const addMangaSchema = z.object({
   urls: z.array(z.coerce.string()).min(1),
   userCat: z.coerce.string().min(1),
+  /**
+   * Switching sources: the manga the user tracks now. The added one replaces it in their list
+   * (keeping its category, title and history) instead of being added beside it. One URL only.
+   */
+  switchFrom: z.uuid().optional(),
 });
 
 export const addStatusSchema = z.object({
@@ -129,13 +144,21 @@ export const addRecomendedSchema = z.object({
   userCat: z.string(),
 });
 
-export const addUserRequestSchema = z.object({
-  mangaIds: z.array(z.uuid()).min(1),
-  type: z.enum(['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites']),
-  /** The reason for the request */
-  notes: z.string().trim().max(500).optional(),
-  chapterUrl: z.url({ protocol: /^https?$/ }).max(500).optional(),
-});
+export const addUserRequestSchema = z
+  .object({
+    mangaIds: z.array(z.uuid()).min(1),
+    type: z.enum(['altStats', 'updateCoverImage', 'fullUpdate', 'linkSites']),
+    /** The reason for the request */
+    notes: z.string().trim().max(500).optional(),
+    chapterUrl: z
+      .url({ protocol: /^https?$/ })
+      .max(500)
+      .optional(),
+  })
+  .refine((r) => r.type !== 'linkSites' || r.chapterUrl, {
+    message: 'Give a chapter link from the other site to link with',
+    path: ['chapterUrl'],
+  });
 
 const newMangaData = z.object({
   mangaName: z.string().min(1),
@@ -153,6 +176,8 @@ const newMangaData = z.object({
   author: z.string().optional(),
   /** Every known title, main one first. */
   titles: z.array(z.string()).optional(),
+  /** Tracker IDs (MyAnimeList, AniList, ...) by site key; missing or empty keeps what's stored. */
+  externalIds: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   description: z.string().default('Unknown'),
   source: z.string().min(1),
 });
@@ -225,6 +250,8 @@ export const updateData = z.array(
     author: z.string().optional(),
     /** Every known title, main one first; empty or missing means "keep what's stored". */
     titles: z.array(z.string()).optional(),
+    /** Tracker IDs (MyAnimeList, AniList, ...) by site key; missing or empty keeps what's stored. */
+    externalIds: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
     description: z.string().optional().default(''),
     /** The site's cover was checked this run (sets coverCheckedAt). */
     coverChecked: z.boolean().optional(),
@@ -246,13 +273,45 @@ export const updateDataSchema = z.object({
 export const refetchMangaSchema = z.object({
   mangaId: z.uuid(),
   /** Any chapter URL of the manga; the scraper gets everything else from it */
-  url: z.url({ protocol: /^https?$/ }).trim().max(500),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .trim()
+    .max(500),
   /** Scrape without saving; check with /refetchPreview, save with /refetchApply */
   preview: z.boolean().optional(),
 });
 
 export const isTrackingMangaSchema = z.object({
   sourceId: z.string().min(1),
+});
+
+/** What to do about an add of a series the user already reads on another site */
+export const resolveDuplicateSchema = z.object({
+  /** The manga just added */
+  newMangaId: z.uuid(),
+  /** The one they already had */
+  oldMangaId: z.uuid(),
+  /** stay: drop the new one. move: switch to the new one. report: not the same series; keep both */
+  choice: z.enum(['stay', 'move', 'report']),
+  /** For a report */
+  note: z.string().trim().max(500).optional(),
+});
+
+export const linkedSourcesSchema = z.object({ mangaId: z.uuid() });
+
+export const userCoverSchema = z.object({
+  mangaId: z.string().min(1),
+  /** -1: the default (the newest cover of the manga itself) */
+  newIndex: z.number().int().min(-1),
+  /** Whose covers newIndex counts in: the manga or one linked to it (default: the manga) */
+  coverMangaId: z.string().min(1).optional(),
+});
+
+export const switchSourceSchema = z.object({
+  /** The manga the user tracks now */
+  fromMangaId: z.uuid(),
+  /** Another entry of the same series (see /data/pull/linkedSources) */
+  toMangaId: z.uuid(),
 });
 
 /** Admin: start an auto update now (Kumo's POST /autoUpdate; every option is optional) */

@@ -1,5 +1,12 @@
 [
   {
+    "version": "v4.8.0",
+    "date": "2026-09-12",
+    "features": ["The same manga on different sites is now linked together, so you can switch which site you read it on and keep your progress.", "A manga's details list every site it's on, with your chapter and the latest chapter on each.", "Cards show which site you read on, and hovering shows the other sites, marking any that are further ahead.", "Pick your cover from any site the manga is on, not just the one you read on.", "Adding a manga you already read on another site asks whether to stay, move to the new site, or report that they aren't the same series.", "Friends' progress shows even when they read on a different site.", "Reading stats: time spent reading, reading streaks and an activity history. Friends can see each other's streaks.", "Requests can ask for two sites to be linked, or for a wrong link to be undone."],
+    "fixes": ["Changing a manga's cover works again."],
+    "improvements": []
+  },
+  {
     "version": "v4.7.0",
     "date": "2026-29-11",
     "features": ["A notice when you get a new friend request.", "Settings > Extension shows whether the browser extension is connected, signed in and up to date.", "A Getting Started checklist at the top of the library for new accounts.", "One-click extension install for Chrome, Edge, Brave and Firefox.", "The library shows when new chapters will next be checked for, and how far along a check is while it runs.", "Admin: start a chapter check from the admin panel, optionally also refreshing covers and descriptions, re-checking whole chapter lists, or limited to certain sites, with a countdown to the next scheduled check."],

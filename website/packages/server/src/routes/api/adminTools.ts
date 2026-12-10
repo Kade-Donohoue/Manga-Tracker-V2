@@ -12,6 +12,7 @@ import {
   userRequests,
   userStats,
   readingTimes,
+  mangaExternalIds,
 } from '@/db/schema';
 import type { Environment } from '@/env';
 import type { AppBindings } from '@/lib/types';
@@ -20,6 +21,15 @@ import { kumoFetch } from '@/lib/kumo';
 import { parseList, remapReadIndex, statChapterCeiling } from '@/mangaMetadata';
 import type { ChapterUpdate } from '@/schemas/zodSchemas';
 import { chunkArray } from '@/utils';
+import {
+  findMangaByUrl,
+  linkManga,
+  linkSuggestions,
+  manualLink,
+  manualUnlink,
+} from '@/lib/mangaLinks';
+import { bumpSyncForReaders } from '@/lib/sync';
+import { externalIdLinks } from '@/lib/externalIds';
 
 type Db = ReturnType<typeof createDb>;
 
@@ -526,7 +536,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     const row = await db.select().from(mangaData).where(eq(mangaData.mangaId, mangaId)).get();
     if (!row) return c.json({ message: 'Manga not found' }, 404);
 
-    const [readers, covers, requests, stats, recs] = await Promise.all([
+    const [readers, covers, requests, stats, recs, externalIds, linked] = await Promise.all([
       db
         .select({
           userID: userData.userID,
@@ -587,6 +597,20 @@ export function registerAdminTools(router: Hono<AppBindings>) {
         .from(recommendations)
         .where(eq(recommendations.mangaId, mangaId))
         .get(),
+      db.select().from(mangaExternalIds).where(eq(mangaExternalIds.mangaId, mangaId)).all(),
+      row.mangaGroupId
+        ? db
+            .select({
+              mangaId: mangaData.mangaId,
+              mangaName: mangaData.mangaName,
+              source: mangaData.source,
+              urlBase: mangaData.urlBase,
+              linkLocked: mangaData.linkLocked,
+            })
+            .from(mangaData)
+            .where(eq(mangaData.mangaGroupId, row.mangaGroupId))
+            .all()
+        : Promise.resolve([]),
     ]);
 
     const { slugList, chapterTextList, authors, titles, author: _deprecated, ...fields } = row;
@@ -605,7 +629,106 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       requests,
       stats,
       recommendationCount: recs?.count ?? 0,
+      externalIds: externalIdLinks(externalIds),
+      linked: linked.filter((m) => m.mangaId !== mangaId),
     });
+  });
+
+  // ---- Cross-site links (see src/lib/mangaLinks.ts) ----------------------------------------------
+
+  /**
+   * Link a manga with another one by hand (by ID, or a chapter link of the other): their groups
+   * become one and both are locked. 409 with the disagreeing tracker IDs unless `force`.
+   */
+  router.post('/mangaLinks/link', async (c) => {
+    const db = createDb(c.env);
+    const body: { mangaId?: string; withMangaId?: string; withUrl?: string; force?: boolean } =
+      await c.req.json().catch(() => ({}));
+    const { mangaId, force } = body;
+    let withMangaId = body.withMangaId;
+    if (!withMangaId && body.withUrl) {
+      withMangaId = (await findMangaByUrl(db, body.withUrl))?.mangaId;
+      if (!withMangaId) {
+        return c.json({ message: "That link isn't a chapter of any manga in the database" }, 404);
+      }
+    }
+    if (!mangaId || !withMangaId) {
+      return c.json({ message: 'mangaId and a manga to link it with are required' }, 400);
+    }
+    c.var.log.keep('mangaLinked').set({ mangaId, withMangaId, force: !!force });
+    const result = await manualLink(db, mangaId, withMangaId, { force });
+    if (!result.ok) return c.json(result, result.status);
+    await bumpSyncForReaders(db, result.changed, 'manga', c.var.log);
+    return c.json({
+      message: result.changed.length ? 'Linked' : 'Already linked (now locked)',
+      mangaGroupId: result.group,
+    });
+  });
+
+  /** Take a manga out of its group and lock it there, so automatic linking won't relink it */
+  router.post('/mangaLinks/unlink', async (c) => {
+    const db = createDb(c.env);
+    const body: { mangaId?: string } = await c.req.json().catch(() => ({}));
+    if (!body.mangaId) return c.json({ message: 'mangaId is required' }, 400);
+    c.var.log.keep('mangaUnlinked').set({ mangaId: body.mangaId });
+    const changed = await manualUnlink(db, body.mangaId);
+    if (!changed) return c.json({ message: 'Manga not found' }, 404);
+    await bumpSyncForReaders(db, changed, 'manga', c.var.log);
+    return c.json({ message: 'Unlinked and locked' });
+  });
+
+  /** Entries that may be the same series but aren't linked (shared tracker ID or title) */
+  router.get('/mangaLinks/suggestions/:mangaId', async (c) => {
+    const db = createDb(c.env);
+    return c.json({ suggestions: await linkSuggestions(db, c.req.param('mangaId')) });
+  });
+
+  /** Hand a manga back to automatic linking, and link it now */
+  router.post('/mangaLinks/unlock', async (c) => {
+    const db = createDb(c.env);
+    const body: { mangaId?: string } = await c.req.json().catch(() => ({}));
+    if (!body.mangaId) return c.json({ message: 'mangaId is required' }, 400);
+    const updated = await db
+      .update(mangaData)
+      .set({ linkLocked: false })
+      .where(eq(mangaData.mangaId, body.mangaId))
+      .returning({ mangaId: mangaData.mangaId });
+    if (!updated.length) return c.json({ message: 'Manga not found' }, 404);
+    const { changed } = await linkManga(db, [body.mangaId]);
+    await bumpSyncForReaders(db, changed, 'manga', c.var.log);
+    return c.json({ message: `Unlocked; ${changed.length} manga linked` });
+  });
+
+  /** Run automatic linking for one manga (a locked one is left alone) */
+  router.post('/mangaLinks/relink', async (c) => {
+    const db = createDb(c.env);
+    const body: { mangaId?: string } = await c.req.json().catch(() => ({}));
+    if (!body.mangaId) return c.json({ message: 'mangaId is required' }, 400);
+    const row = await db
+      .select({ locked: mangaData.linkLocked })
+      .from(mangaData)
+      .where(eq(mangaData.mangaId, body.mangaId))
+      .get();
+    if (!row) return c.json({ message: 'Manga not found' }, 404);
+    if (row.locked) {
+      return c.json(
+        { message: 'Locked (set by hand): unlock it to hand it back to automatic linking' },
+        409
+      );
+    }
+    const { changed } = await linkManga(db, [body.mangaId]);
+    await bumpSyncForReaders(db, changed, 'manga', c.var.log);
+    return c.json({
+      message: changed.length ? `Linked ${changed.length} manga` : 'Nothing new to link',
+    });
+  });
+
+  /** Run automatic linking over every manga (after a backfill of tracker IDs, or a rule change) */
+  router.post('/mangaLinks/relinkAll', async (c) => {
+    const db = createDb(c.env);
+    const { changed } = await linkManga(db, 'all');
+    c.var.log.keep('relinkAll').set({ changed: changed.length });
+    return c.json({ message: `${changed.length} manga linked`, changed: changed.length });
   });
 
   // ---- User requests -----------------------------------------------------------------------------
@@ -678,7 +801,25 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       .limit(onlyOpen ? 500 : 200)
       .all();
 
-    return c.json({ requests: rows });
+    // Link requests name the other entry by a chapter link; find it so the admin sees both
+    const withOther = await Promise.all(
+      rows.map(async (row) => {
+        if ((row.type !== 'linkSites' && row.type !== 'unlinkSites') || !row.chapterUrl) {
+          return row;
+        }
+        const other = await findMangaByUrl(db, row.chapterUrl);
+        if (!other) return { ...row, other: null };
+        const self = await db
+          .select({ group: mangaData.mangaGroupId })
+          .from(mangaData)
+          .where(eq(mangaData.mangaId, row.mangaId))
+          .get();
+        const { group, ...rest } = other;
+        return { ...row, other: { ...rest, linked: !!group && group === self?.group } };
+      })
+    );
+
+    return c.json({ requests: withOther });
   });
 
   /** Do what the request asks for, then record the outcome on it. */
@@ -737,8 +878,45 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       }
 
       case 'linkSites':
-        // Nothing links one series across sites yet; the admin handles it by hand
-        return finish('Marked done (linking sites is handled manually)');
+      case 'unlinkSites': {
+        const other = request.chapterUrl ? await findMangaByUrl(db, request.chapterUrl) : null;
+        const otherName = other ? `"${other.mangaName}" on ${other.source}` : null;
+
+        if (request.type === 'unlinkSites') {
+          const self = await db
+            .select({ group: mangaData.mangaGroupId })
+            .from(mangaData)
+            .where(eq(mangaData.mangaId, request.mangaId))
+            .get();
+          if (!self) return c.json({ message: 'Manga not found' }, 404);
+          if (other && (!self.group || self.group !== other.group)) {
+            return finish(`Already not linked with ${otherName}`);
+          }
+          const changed = await manualUnlink(db, request.mangaId);
+          await bumpSyncForReaders(db, changed ?? [], 'manga', c.var.log);
+          return finish(
+            otherName ? `Unlinked from ${otherName} and locked` : 'Unlinked and locked'
+          );
+        }
+
+        if (!other) {
+          return c.json(
+            {
+              message: request.chapterUrl
+                ? "The other site's entry isn't in the database yet. Add it from that link (any account), then approve again, or link it from the manga's Links tab."
+                : "The request has no link to the other site. Link it from the manga's Links tab.",
+            },
+            409
+          );
+        }
+        const body: { force?: boolean } = await c.req.json().catch(() => ({}));
+        const result = await manualLink(db, request.mangaId, other.mangaId, { force: body.force });
+        if (!result.ok) return c.json(result, result.status);
+        await bumpSyncForReaders(db, result.changed, 'manga', c.var.log);
+        return finish(
+          result.changed.length ? `Linked with ${otherName}` : `Already linked with ${otherName}`
+        );
+      }
     }
   });
 
@@ -821,8 +999,11 @@ export function registerAdminTools(router: Hono<AppBindings>) {
   }
 
   /**
-   * Likely duplicates: manga sharing a title (main or alternative, ignoring case and spacing).
-   * The same series on two different sites shows up too; the admin decides what to merge.
+   * Manga sharing a title (main or alternative, ignoring case and spacing), split two ways:
+   *  - duplicateGroups: entries on the same site, to merge (e.g. the site re-id'd the manga)
+   *  - unlinkedGroups: the same title on different sites but not linked as one series (see
+   *    src/lib/mangaLinks.ts). Already-linked entries count as one; an entry an admin unlinked
+   *    (locked, no group) was kept apart on purpose and is left out.
    */
   async function findDuplicateGroups(db: Db) {
     const rows = await db
@@ -833,6 +1014,8 @@ export function registerAdminTools(router: Hono<AppBindings>) {
         source: mangaData.source,
         urlBase: mangaData.urlBase,
         updateTime: mangaData.updateTime,
+        mangaGroupId: mangaData.mangaGroupId,
+        linkLocked: mangaData.linkLocked,
         chapterCount: sql<number>`(LENGTH(${mangaData.slugList}) - LENGTH(REPLACE(${mangaData.slugList}, ',', '')) + 1)`,
         readers: sql<number>`(SELECT COUNT(*) FROM ${userData} WHERE ${userData.mangaId} = ${mangaData.mangaId})`,
       })
@@ -863,22 +1046,39 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       const root = find(r.mangaId);
       groups.set(root, [...(groups.get(root) ?? []), r]);
     }
-    return [...groups.values()]
-      .filter((g) => g.length > 1)
-      .map((g) => g.map(({ titles, ...rest }) => rest));
+    const strip = (g: typeof rows) =>
+      g.map(({ titles: _titles, mangaGroupId, ...rest }) => ({
+        ...rest,
+        // Entries with the same value are linked to each other
+        linkGroup: mangaGroupId ?? rest.mangaId,
+      }));
+
+    const duplicateGroups: ReturnType<typeof strip>[] = [];
+    const unlinkedGroups: ReturnType<typeof strip>[] = [];
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const bySource = new Map<string, typeof rows>();
+      for (const r of g) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r]);
+      for (const same of bySource.values()) if (same.length > 1) duplicateGroups.push(strip(same));
+
+      const open = g.filter((r) => r.mangaGroupId || !r.linkLocked);
+      const clusters = new Set(open.map((r) => r.mangaGroupId ?? r.mangaId));
+      const sources = new Set(open.map((r) => r.source));
+      if (clusters.size > 1 && sources.size > 1) unlinkedGroups.push(strip(open));
+    }
+    return { duplicateGroups, unlinkedGroups };
   }
 
   router.get('/dataHealth', async (c) => {
     const db = createDb(c.env);
-    const [statCeilings, positionsPastEnd, duplicateGroups] = await Promise.all([
-      findStatCeilingMismatches(db),
-      findPositionsPastEnd(db),
-      findDuplicateGroups(db),
-    ]);
+    const [statCeilings, positionsPastEnd, { duplicateGroups, unlinkedGroups }] = await Promise.all(
+      [findStatCeilingMismatches(db), findPositionsPastEnd(db), findDuplicateGroups(db)]
+    );
     return c.json({
       statCeilings,
       positionsPastEnd: positionsPastEnd.map(({ chapterTextList, ...rest }) => rest),
       duplicateGroups,
+      unlinkedGroups,
     });
   });
 
@@ -1103,7 +1303,21 @@ export function registerAdminTools(router: Hono<AppBindings>) {
     }
 
     statements.push(
+      // Tracker IDs the kept manga doesn't have yet, and its group if it has none
+      db.run(
+        sql`INSERT OR IGNORE INTO ${mangaExternalIds} (mangaId, site, externalId)
+            SELECT ${keepId}, site, externalId FROM ${mangaExternalIds} WHERE mangaId = ${removeId}`
+      ),
+      db.run(
+        sql`UPDATE ${mangaData} SET mangaGroupId = (SELECT mangaGroupId FROM ${mangaData} WHERE mangaId = ${removeId})
+            WHERE mangaId = ${keepId} AND mangaGroupId IS NULL`
+      ),
       db.delete(userData).where(eq(userData.mangaId, removeId)),
+      // Covers picked from the removed manga by readers of a linked entry go with it
+      db
+        .update(userData)
+        .set({ userCoverIndex: -1, userCoverMangaId: null })
+        .where(eq(userData.userCoverMangaId, removeId)),
       db.update(userStats).set({ mangaId: keepId }).where(eq(userStats.mangaId, removeId)),
       // Chapter indexes point into the removed manga's list, but the times still count
       db.update(readingTimes).set({ mangaId: keepId }).where(eq(readingTimes.mangaId, removeId)),
