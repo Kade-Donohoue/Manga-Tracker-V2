@@ -11,6 +11,7 @@ import LibraryBooksIcon from '@mui/icons-material/LibraryBooksOutlined';
 import NewReleasesIcon from '@mui/icons-material/NewReleasesOutlined';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonthOutlined';
 import SpeedIcon from '@mui/icons-material/Speed';
+import { Sparkline } from './stats/charts';
 
 const fmt = (n: number, decimals = 0) =>
   n.toLocaleString(undefined, { maximumFractionDigits: decimals });
@@ -40,6 +41,9 @@ export const StatCard = ({
   icon,
   compareLabel = 'vs prior',
   decimals = 0,
+  trend,
+  format,
+  neutralCompare = false,
 }: {
   label: string;
   value: number | null;
@@ -48,7 +52,14 @@ export const StatCard = ({
   compareLabel?: string;
   /** Max decimal places; counts are whole numbers, averages may use 1–2. */
   decimals?: number;
+  /** Optional recent history, drawn as a sparkline under the value. */
+  trend?: number[];
+  /** Custom display for the value and the change, e.g. durations. Overrides `decimals`. */
+  format?: (n: number) => string;
+  /** Grey instead of green/red, for changes that are neither good nor bad. */
+  neutralCompare?: boolean;
 }) => {
+  const show = (n: number) => (format ? format(n) : fmt(n, decimals));
   const hasValue = typeof value === 'number';
   const hasCompare = hasValue && typeof compareValue === 'number' && compareValue !== value;
   const diff = hasCompare ? value! - compareValue! : 0;
@@ -79,8 +90,10 @@ export const StatCard = ({
         component="div"
         sx={{ fontSize: { xs: '1.5rem', sm: '1.9rem' }, fontWeight: 700, lineHeight: 1.15 }}
       >
-        {hasValue ? fmt(value!, decimals) : <Skeleton variant="text" width="60%" />}
+        {hasValue ? show(value!) : <Skeleton variant="text" width="60%" />}
       </Typography>
+
+      {trend && trend.length > 1 && <Sparkline values={trend} />}
 
       {hasCompare && (
         <Box
@@ -88,7 +101,7 @@ export const StatCard = ({
             display: 'flex',
             alignItems: 'center',
             gap: 0.5,
-            color: isUp ? 'success.main' : 'error.main',
+            color: neutralCompare ? 'text.secondary' : isUp ? 'success.main' : 'error.main',
           }}
         >
           {isUp ? (
@@ -97,8 +110,8 @@ export const StatCard = ({
             <TrendingDownIcon sx={{ fontSize: 16 }} />
           )}
           <Typography variant="caption" sx={{ fontWeight: 600 }}>
-            {isUp ? '+' : ''}
-            {fmt(diff, decimals)}
+            {isUp ? '+' : '−'}
+            {show(Math.abs(diff))}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {compareLabel}

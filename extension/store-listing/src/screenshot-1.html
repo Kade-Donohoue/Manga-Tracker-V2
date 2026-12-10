@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Auto-save</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1280px; --h: 800px; }
+  .copy { position: absolute; left: 80px; top: 0; bottom: 0; width: 430px; display: flex; flex-direction: column; justify-content: center; gap: 26px; z-index: 2; }
+  .copy .headline { font-size: 64px; }
+  .browser { left: 560px; top: 60px; width: 660px; height: 680px; }
+  .float-pill { position: absolute; left: 576px; bottom: 76px; transform: scale(1.35); transform-origin: left bottom; z-index: 3; }
+  .float-toast { position: absolute; right: 76px; bottom: 76px; transform: scale(1.3); transform-origin: right bottom; z-index: 3; }
+  .steps { display: grid; gap: 14px; margin-top: 6px; }
+  .steps div { display: flex; gap: 14px; align-items: center; font-size: 18px; color: var(--soft); }
+  .steps span { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(59,130,246,.16); color: var(--blue-2); font-weight: 700; font-size: 14px; flex: none; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="copy">
+    <div class="eyebrow">Tomari · Manga Tracker</div>
+    <h1 class="headline">Finish a chapter.<br><span class="accent">It's saved.</span></h1>
+    <p class="lede">Read on the sites you already use. Tomari notices when you reach the end of a chapter and syncs your progress for you.</p>
+    <div class="steps">
+      <div><span>1</span>Read like you normally do</div>
+      <div><span>2</span>Scroll to the end of the chapter</div>
+      <div><span>3</span>Your place is saved to your list</div>
+    </div>
+  </div>
+  <div class="browser" data-reader data-scroll="-300"></div>
+  <div class="float-pill"><div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div></div>
+  <div class="float-toast"><div class="toast success">Progress saved for "The Lantern Keeper's Apprentice"</div></div>
+</div>
+<script src="reader.js"></script>
+</body></html>

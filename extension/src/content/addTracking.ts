@@ -1,8 +1,10 @@
 import type { Message } from '../shared/messaging';
+import type { DuplicateOf } from '../shared/pendingOps';
 import { logger } from '../shared/logger';
 
 export type AddOutcome =
-  | { state: 'added' }
+  /** duplicateOf: the user already reads this series on another site */
+  | { state: 'added'; mangaId?: string; duplicateOf?: DuplicateOf }
   | { state: 'failed'; error: string }
   // Still fetching when we stopped waiting; it lands in the list when the server finishes
   | { state: 'pending' };
@@ -63,11 +65,15 @@ export async function waitForAddOutcome(
     }
     errorCount = 0;
 
-    const items: { status?: string; error?: string }[] = result.status ?? [];
+    const items: { status?: string; error?: string; mangaId?: string; duplicateOf?: DuplicateOf }[] =
+      result.status ?? [];
     const statuses = items.map((item) => String(item?.status ?? 'unknown').toLowerCase());
     logger.debug('Add status', statuses);
 
-    if (statuses.length && statuses.every((st) => st === 'success')) return { state: 'added' };
+    if (statuses.length && statuses.every((st) => st === 'success')) {
+      const saved = items.find((item) => item.duplicateOf) ?? items[0];
+      return { state: 'added', mangaId: saved?.mangaId, duplicateOf: saved?.duplicateOf };
+    }
 
     const failed = items.find((item) => String(item?.status).toLowerCase() === 'failed');
     if (failed) return { state: 'failed', error: failed.error || "the server couldn't fetch this manga" };

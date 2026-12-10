@@ -95,6 +95,26 @@ export function remapReadIndex(
 }
 
 /**
+ * A read position on one site's chapter list, as an index into another site's list of the same
+ * series. Slugs mean nothing across sites, so only chapter numbers are compared: the last chapter
+ * numbered the same, else the last one numbered below it (-1 if there's none). "Not started" (-1)
+ * stays -1, as does a position whose chapter has no number.
+ */
+export function mapIndexAcrossSources(index: number, fromTexts: string[], toTexts: string[]): number {
+  if (index < 0) return -1;
+  const number = parseFloat(fromTexts[index] ?? '');
+  if (!Number.isFinite(number)) return -1;
+  let exact = -1;
+  let below = -1;
+  toTexts.forEach((text, i) => {
+    const n = parseFloat(text);
+    if (n === number) exact = i;
+    else if (n < number && (below === -1 || n >= parseFloat(toTexts[below]))) below = i;
+  });
+  return exact !== -1 ? exact : below;
+}
+
+/**
  * Uploaders sometimes give extras a placeholder number far past the real chapters (Dungeon
  * Meshi's "Volume Guide" is chapter 9000 after 97.5). They stay in the chapter list, but stats
  * that use chapter numbers would count thousands of chapters, so those use this ceiling: the

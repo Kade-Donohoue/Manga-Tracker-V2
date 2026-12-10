@@ -187,3 +187,38 @@ export function pickMetadata(fresh: string | null | undefined, stored: string | 
   const s = (stored ?? '').trim();
   return PLACEHOLDER_METADATA.has(s.toLowerCase()) ? '' : s;
 }
+
+/** Tracker sites a manga can be linked by (keys match the website's EXTERNAL_ID_SITES) */
+const TRACKER_PATTERNS: Record<string, RegExp[]> = {
+  mal: [/myanimelist\.net\/manga\/(\d+)/i, /^(\d+)$/],
+  al: [/anilist\.co\/manga\/(\d+)/i, /^(\d+)$/],
+  mu: [
+    /mangaupdates\.com\/series\/([a-z0-9]+)/i,
+    /mangaupdates\.com\/series\.html\?id=(\d+)/i,
+    /^([a-z0-9]+)$/i,
+  ],
+  md: [/mangadex\.org\/title\/([0-9a-f-]{36})/i, /^([0-9a-f-]{36})$/i],
+  mb: [/mangabaka\.[a-z]+\/(\d+)/i, /^(\d+)$/],
+  kt: [/kitsu\.[a-z]+\/manga\/([a-z0-9-]+)/i, /^([a-z0-9-]+)$/i],
+};
+
+/**
+ * Tracker IDs from a site's tracker links, by key (mal, al, mu, md, mb, kt). Each value may be a
+ * link or a bare ID; other keys, blanks and zeros are dropped.
+ */
+export function trackerIds(links: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, patterns] of Object.entries(TRACKER_PATTERNS)) {
+    const raw = links?.[key];
+    if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+    const value = String(raw).trim();
+    for (const pattern of patterns) {
+      const id = value.match(pattern)?.[1];
+      if (id && !/^0+$/.test(id)) {
+        out[key] = id.toLowerCase();
+        break;
+      }
+    }
+  }
+  return out;
+}

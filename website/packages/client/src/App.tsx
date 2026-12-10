@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router';
 import { ToastContainer } from 'react-toastify';
+import DuplicateAddDialog from './components/DuplicateAddDialog';
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import DesignSystemProvider from './components/DesignSystemProvider';
@@ -288,6 +289,7 @@ export default function App() {
           </Routes>
         </Router>
         <ThemedToastContainer />
+        <DuplicateAddDialog />
       </DesignSystemProvider>
     </QueryClientProvider>
   );

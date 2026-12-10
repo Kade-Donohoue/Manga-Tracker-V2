@@ -4,6 +4,23 @@ What changed for users in each version is in the app's changelog
 ([website/packages/client/src/changelog.json](website/packages/client/src/changelog.json)). This
 file covers what changes for self-hosting.
 
+## Change Log 4.8.0
+**Upgrade steps**
+1. Apply database migrations: `pnpm db:migrate:prod` (adds `0015_reading_times`,
+   `0016_cross_site_links`, `0017_user_cover_source`).
+2. Update Kumo first, then deploy the website.
+3. Once deployed, press "Run cross-site linking" in the admin panel's auto update card so existing
+   manga get linked across sites.
+4. Release extension 1.2.0, then set `EXTENSION_CHROME_VERSION` to `1.2.0` once it's live.
+
+**Changes**
+ - Manga on different sites are linked as one series, by tracker IDs (MangaUpdates, AniList, MAL
+   and others the sites report), then by title and author. Kumo now reads these IDs when scraping.
+ - Readers can switch sites, pick covers from any linked site, and are asked what to do when they
+   add a series they already read elsewhere (needs extension 1.2.0).
+ - The extension sends time spent per chapter, used for the new reading stats.
+ - Extension store release scripts (see `extension/RELEASING.md`).
+
 ## Change Log 4.7.0
 **Upgrade steps**
 1. Apply database migrations: `pnpm db:migrate:prod` (adds `0014_apikey_optional_fields`).

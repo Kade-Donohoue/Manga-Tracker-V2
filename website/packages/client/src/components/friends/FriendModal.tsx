@@ -4,9 +4,11 @@ import { friend, mangaDetails } from '../../types'; // Update path if needed
 import { fetchPath } from '../../vars';
 import { toast } from 'react-toastify';
 import { finishToast } from '../../notify';
+import { siteForUrl } from '../../supportedSites';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserStatCards, UserStats } from '../statcard';
 import AddTrackedManga from '../AddTrackedManga';
+import { HighlightGrid, HighlightTile } from '../stats/charts';
 
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -23,6 +25,8 @@ import MenuItem from '@mui/material/MenuItem';
 import Card from '@mui/material/Card';
 import CardActionArea from '@mui/material/CardActionArea';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import LocalFireDepartmentIcon from '@mui/icons-material/LocalFireDepartmentOutlined';
+import EmojiEventsIcon from '@mui/icons-material/EmojiEventsOutlined';
 
 interface friendModalProps {
   open: boolean;
@@ -38,6 +42,13 @@ type friendManga = {
   urlBase: string;
   slugList: string[];
   chapterTextList: string[];
+  /** Received only: the user already reads this series, maybe on another site (newer servers) */
+  alreadyTracking?: {
+    mangaId: string;
+    source: string;
+    urlBase: string;
+    currentChap: string;
+  } | null;
 };
 type friendData = {
   recomendations: {
@@ -45,6 +56,8 @@ type friendData = {
     sent: friendManga[];
   };
   stats: UserStats;
+  /** Missing from older servers. */
+  streaks?: { currentStreak: number; longestStreak: number };
 };
 
 const fetchFriendsData = async (friendId: string): Promise<friendData> => {
@@ -60,6 +73,8 @@ const fetchFriendsData = async (friendId: string): Promise<friendData> => {
     },
     body: JSON.stringify({
       friendId: friendId,
+      // The friend's streak is counted in the viewer's days
+      tzOffset: new Date().getTimezoneOffset(),
     }),
   });
 
@@ -71,6 +86,16 @@ const fetchFriendsData = async (friendId: string): Promise<friendData> => {
 
   return results.data;
 };
+
+/** `undefined` while loading, `null` when the server didn't send streaks. */
+const streakValue = (days: number | null | undefined) =>
+  days === undefined ? (
+    <Skeleton variant="text" width={80} />
+  ) : days === null ? (
+    '—'
+  ) : (
+    `${days} ${days === 1 ? 'day' : 'days'}`
+  );
 
 const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }) => {
   const queryClient = useQueryClient();
@@ -194,6 +219,26 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
               Stats
             </Typography>
             <UserStatCards stats={isLoading ? null : friendData?.stats} />
+            <Box sx={{ mt: 1.5 }}>
+              <HighlightGrid>
+                <HighlightTile
+                  icon={<LocalFireDepartmentIcon />}
+                  label="Current streak"
+                  value={streakValue(
+                    isLoading ? undefined : (friendData?.streaks?.currentStreak ?? null)
+                  )}
+                  detail="Days in a row reading"
+                />
+                <HighlightTile
+                  icon={<EmojiEventsIcon />}
+                  label="Longest streak"
+                  value={streakValue(
+                    isLoading ? undefined : (friendData?.streaks?.longestStreak ?? null)
+                  )}
+                  detail="Their personal best"
+                />
+              </HighlightGrid>
+            </Box>
           </section>
 
           <section>
@@ -226,21 +271,42 @@ const FriendModal: React.FC<friendModalProps> = ({ open, onCloseFriend, friend }
                     <RecCard
                       key={manga.mangaId}
                       manga={manga}
-                      subtitle={`${manga.chapterTextList.length} chapters`}
+                      subtitle={
+                        manga.alreadyTracking
+                          ? `In your list · ${siteForUrl(manga.alreadyTracking.urlBase).name}` +
+                            (manga.alreadyTracking.currentChap
+                              ? ` · Ch. ${manga.alreadyTracking.currentChap}`
+                              : '')
+                          : `${manga.chapterTextList.length} chapters`
+                      }
                       onOpen={() => openManga(manga)}
                       onMenu={(e) => handleMenuOpenRec(e, manga)}
                       primaryAction={
-                        <Button
-                          size="small"
-                          variant="contained"
-                          fullWidth
-                          onClick={() => {
-                            setSelectedManga(manga);
-                            setAddModalOpen(true);
-                          }}
-                        >
-                          Track
-                        </Button>
+                        // Already reading it: nothing to add, so just clear it (counts as accepted)
+                        manga.alreadyTracking ? (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            fullWidth
+                            onClick={() =>
+                              updateStatus(manga.id, friend ? friend.userID : '', 'accepted')
+                            }
+                          >
+                            Dismiss
+                          </Button>
+                        ) : (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            fullWidth
+                            onClick={() => {
+                              setSelectedManga(manga);
+                              setAddModalOpen(true);
+                            }}
+                          >
+                            Track
+                          </Button>
+                        )
                       }
                     />
                   ))}

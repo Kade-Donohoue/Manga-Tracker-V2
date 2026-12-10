@@ -1,7 +1,7 @@
 {
   "name": "manga-tracker-extension",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "plasmo dev",
@@ -18,7 +18,9 @@
     "build:staging": "pnpm clean:build && pnpm build:chrome:staging",
     "build:all:staging": "pnpm clean:build && pnpm build:chrome:staging && pnpm build:firefox:staging",
     "package:all": "pnpm package:chrome && pnpm package:firefox",
+    "package:source": "node scripts/package-source.mjs",
     "release:firefox": "node scripts/release-firefox.mjs",
+    "release:chrome": "node scripts/release-chrome.mjs",
     "test:sites": "node tests/sites/run.cjs",
     "test:sites:server": "node tests/sites/run.cjs --server"
   },

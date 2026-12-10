@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>One-click tracking</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  :root { --w: 1280px; --h: 800px; }
+  .browser { left: -40px; top: 70px; width: 820px; height: 700px; }
+  .float-banner { position: absolute; left: 300px; top: 128px; transform: scale(1.3); transform-origin: left top; z-index: 3; }
+  .copy { position: absolute; right: 70px; top: 0; bottom: 0; width: 400px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+  .copy .headline { font-size: 60px; }
+  .opts { display: grid; gap: 12px; }
+  .opts div { padding: 14px 16px; border-radius: 12px; background: rgba(15,23,42,.8); border: 1px solid var(--line); font-size: 16px; color: var(--soft); line-height: 1.4; }
+  .opts b { color: var(--text); display: block; margin-bottom: 2px; }
+</style>
+<script src="theme.js"></script></head>
+<body><div class="stage">
+  <div class="browser" data-reader></div>
+  <div class="float-banner">
+    <div class="banner">
+      <div class="t">Track this manga?</div>
+      <div class="d">Would you like to start tracking “The Lantern Keeper's Apprentice”?</div>
+      <div class="b"><button class="never">Don't ask again</button><button class="cancel">Not now</button><button class="confirm">Start tracking</button></div>
+    </div>
+  </div>
+  <div class="copy">
+    <div class="eyebrow">New series</div>
+    <h1 class="headline">Add a manga<br><span class="accent">in one click.</span></h1>
+    <p class="lede">Open a chapter of something you're not tracking yet and Tomari asks once. Say yes and it joins your list, chapters and all.</p>
+    <div class="opts">
+      <div><b>Not now</b>Asks again next time you read it.</div>
+      <div><b>Don't ask again</b>Never prompts for that series.</div>
+    </div>
+  </div>
+</div>
+<script src="reader.js"></script>
+</body></html>

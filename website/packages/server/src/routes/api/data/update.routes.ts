@@ -8,6 +8,8 @@ import {
   userCategories,
   userData,
   userStats,
+  readingTimes,
+  userRequests,
 } from '@/db/schema';
 import { createRouter } from '@/lib/create-app';
 import { bumpSync } from '@/lib/sync';
@@ -16,13 +18,116 @@ import { User } from 'better-auth';
 import { zValidator } from '@hono/zod-validator';
 import {
   updateMangaTimeSchema,
-  updateMangaIndexSchema,
+  updateCurrentIndexSchema,
   updateMangaTitleSchema,
   updateUserCategoriesSchema,
   updateMangaCategorySchema,
+  switchSourceSchema,
+  resolveDuplicateSchema,
+  userCoverSchema,
 } from '@/schemas/zodSchemas';
+import { switchSource } from '@/lib/sourceSwitch';
 
 const updateRouter = createRouter();
+
+/**
+ * The user added a series they already read on another site (saveManga's duplicateOf) and picked:
+ *  - stay: keep the old entry; the new one is removed from their list
+ *  - move: read it on the new site from now on (switchSource from the old one)
+ *  - report: they aren't the same series. Both stay; an admin gets a request to unlink them.
+ */
+updateRouter.post('/resolveDuplicate', zValidator('json', resolveDuplicateSchema), async (c) => {
+  const db = createDb(c.env);
+  const currentUser: User = c.get('user');
+  const { newMangaId, oldMangaId, choice, note } = c.req.valid('json');
+  c.var.log.keep('duplicateResolved').set({ newMangaId, oldMangaId, choice });
+  if (newMangaId === oldMangaId) return c.json({ message: 'Pick two different manga' }, 400);
+
+  const tracked = await db
+    .select({ mangaId: userData.mangaId, mangaName: mangaData.mangaName, source: mangaData.source })
+    .from(userData)
+    .innerJoin(mangaData, eq(userData.mangaId, mangaData.mangaId))
+    .where(
+      and(eq(userData.userID, currentUser.id), inArray(userData.mangaId, [newMangaId, oldMangaId]))
+    )
+    .all();
+  const oldEntry = tracked.find((t) => t.mangaId === oldMangaId);
+  const newEntry = tracked.find((t) => t.mangaId === newMangaId);
+
+  if (choice === 'report') {
+    if (!newEntry) return c.json({ message: 'You are not tracking that manga' }, 404);
+    // The other entry goes in as a chapter link, as in a user's own link request
+    const other = await db
+      .select({
+        mangaName: mangaData.mangaName,
+        source: mangaData.source,
+        urlBase: mangaData.urlBase,
+        slugList: mangaData.slugList,
+      })
+      .from(mangaData)
+      .where(eq(mangaData.mangaId, oldMangaId))
+      .get();
+    const firstSlug = other?.slugList.split(',')[0];
+    await db.insert(userRequests).values({
+      requestID: crypto.randomUUID(),
+      userID: currentUser.id,
+      mangaId: newMangaId,
+      type: 'unlinkSites',
+      chapterUrl: other && firstSlug ? other.urlBase + firstSlug : null,
+      submittedTime: Date.now(),
+      status: 'pending',
+      notes: [
+        `Not the same series as ${other ? `"${other.mangaName}" on ${other.source}` : `manga ${oldMangaId}`}`,
+        note,
+      ]
+        .filter(Boolean)
+        .join(': ')
+        .slice(0, 500),
+    });
+    return c.json({ message: 'Reported. Both stay in your list for now.' });
+  }
+
+  if (!oldEntry || !newEntry) {
+    return c.json({ message: 'One of these is no longer in your list' }, 404);
+  }
+
+  if (choice === 'stay') {
+    await db
+      .delete(userData)
+      .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, newMangaId)));
+  } else {
+    const result = await switchSource(db, currentUser.id, oldMangaId, newMangaId);
+    if (!result.ok) return c.json({ message: result.message }, result.status);
+  }
+
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
+  return c.json({ message: 'Success' });
+});
+
+/** Read the same series from another (linked) site: see switchSource */
+updateRouter.post('/switchSource', zValidator('json', switchSourceSchema), async (c) => {
+  const db = createDb(c.env);
+  const currentUser: User = c.get('user');
+  const { fromMangaId, toMangaId } = c.req.valid('json');
+  c.var.log.set({ fromMangaId, toMangaId });
+
+  // Only between entries linked as the same series; anything else is an add (with switchFrom)
+  const groups = await db
+    .select({ mangaId: mangaData.mangaId, group: mangaData.mangaGroupId })
+    .from(mangaData)
+    .where(inArray(mangaData.mangaId, [fromMangaId, toMangaId]))
+    .all();
+  const groupOf = new Map(groups.map((g) => [g.mangaId, g.group]));
+  if (!groupOf.get(fromMangaId) || groupOf.get(fromMangaId) !== groupOf.get(toMangaId)) {
+    return c.json({ message: 'Those manga are not linked' }, 400);
+  }
+
+  const result = await switchSource(db, currentUser.id, fromMangaId, toMangaId);
+  if (!result.ok) return c.json({ message: result.message }, result.status);
+
+  await bumpSync(db, [currentUser.id], 'manga', c.var.log);
+  return c.json({ message: 'Success', ...result });
+});
 
 updateRouter.post(
   '/updateUserCategories',
@@ -58,10 +163,12 @@ updateRouter.post(
   }
 );
 
-updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchema), async (c) => {
+const MAX_RECORDED_READ_MS = 24 * 60 * 60 * 1000;
+
+updateRouter.post('updateCurrentIndex', zValidator('json', updateCurrentIndexSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
-  const { mangaId, newIndex } = c.req.valid('json');
+  const { mangaId, newIndex, timeSpent } = c.req.valid('json');
 
   const [row] = await db
     .select({
@@ -104,19 +211,64 @@ updateRouter.post('updateCurrentIndex', zValidator('json', updateMangaIndexSchem
     .insert(userStats)
     .values({ userID: currentUser.id, type: 'chapsRead', mangaId: mangaId, value: chaptersRead });
 
+  // Over a day is a tab left open, not a read; outliers below that are filtered at stats time
+  const recordTime = !!timeSpent && timeSpent <= MAX_RECORDED_READ_MS;
+  c.var.log.set({ timeSpent: timeSpent ?? null, readingTimeRecorded: recordTime });
+  if (recordTime) {
+    await db.insert(readingTimes).values({
+      userID: currentUser.id,
+      mangaId,
+      chapterIndex: newIndex,
+      timeSpent: Math.round(timeSpent),
+    });
+  }
+
   await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });
 });
 
-updateRouter.post('userCover', zValidator('json', updateMangaIndexSchema), async (c) => {
+/**
+ * Pick a cover: one of the manga's own, or one from another site's entry of the same series
+ * (see /data/pull/seriesCovers). -1 goes back to the default.
+ */
+updateRouter.post('userCover', zValidator('json', userCoverSchema), async (c) => {
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const { mangaId, newIndex } = c.req.valid('json');
+  const coverMangaId =
+    newIndex >= 0 && c.req.valid('json').coverMangaId !== mangaId
+      ? (c.req.valid('json').coverMangaId ?? null)
+      : null;
 
-  await db
+  if (coverMangaId) {
+    const rows = await db
+      .select({ mangaId: mangaData.mangaId, group: mangaData.mangaGroupId })
+      .from(mangaData)
+      .where(inArray(mangaData.mangaId, [mangaId, coverMangaId]))
+      .all();
+    const own = rows.find((r) => r.mangaId === mangaId);
+    const other = rows.find((r) => r.mangaId === coverMangaId);
+    if (!own || !other || !own.group || own.group !== other.group) {
+      return c.json({ message: 'That cover is from a different series' }, 400);
+    }
+  }
+  if (newIndex >= 0) {
+    const cover = await db
+      .select({ id: coverImages.id })
+      .from(coverImages)
+      .where(
+        and(eq(coverImages.mangaId, coverMangaId ?? mangaId), eq(coverImages.coverIndex, newIndex))
+      )
+      .get();
+    if (!cover) return c.json({ message: 'Cover not found' }, 404);
+  }
+
+  const updated = await db
     .update(userData)
-    .set({ userCoverIndex: newIndex })
-    .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)));
+    .set({ userCoverIndex: newIndex, userCoverMangaId: coverMangaId })
+    .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)))
+    .returning({ mangaId: userData.mangaId });
+  if (!updated.length) return c.json({ message: 'You are not tracking that manga' }, 404);
 
   await bumpSync(db, [currentUser.id], 'manga', c.var.log);
   return c.json({ message: 'Success' });

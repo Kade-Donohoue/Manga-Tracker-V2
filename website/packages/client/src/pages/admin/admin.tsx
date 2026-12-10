@@ -8,6 +8,7 @@ import {
   Button,
   TextField,
   Grid,
+  Stack,
   Alert,
 } from '@mui/material';
 import { authClient, useAuthStatus } from '../../hooks/useAuthStatus'; // adjust import
@@ -16,7 +17,6 @@ import MangaCorrection from './MangaCorrection';
 import UserRequests from './UserRequests';
 import DataHealth from './DataHealth';
 import AutoUpdates from './AutoUpdates';
-
 
 export default function AdminTools() {
   const navigate = useNavigate();
@@ -83,127 +83,131 @@ export default function AdminTools() {
   };
 
   return (
-    <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 1200 }}>
-      <Grid container spacing={3}>
-        {/* Impersonate */}
-        <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                Impersonation
-              </Typography>
-
-              {isLoading && <Typography variant="body2">Loading session…</Typography>}
-
-              {!isLoading && isImpersonating && user && (
-                <Alert severity="warning" sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2">Currently impersonating</Typography>
-                  <Typography variant="body2">
-                    User: {user.name ?? user.email ?? 'Unknown'}
+    <Box sx={{ p: { xs: 2, sm: 3 } }}>
+      {/* Two columns on wide screens, each stacking on its own so short cards leave no gaps */}
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', lg: 'row' },
+          gap: 3,
+          alignItems: 'flex-start',
+        }}
+      >
+        <Stack spacing={3} sx={{ flex: 1, minWidth: 0, width: '100%' }}>
+          <Grid container spacing={3}>
+            {/* Impersonate */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Card sx={{ height: '100%' }}>
+                <CardContent>
+                  <Typography variant="h6" gutterBottom>
+                    Impersonation
                   </Typography>
-                  <Typography variant="body2">User ID: {user.id}</Typography>
-                </Alert>
-              )}
 
-              {!isLoading && !isImpersonating && (
-                <TextField
-                  fullWidth
-                  label="User ID to impersonate"
-                  size="small"
-                  value={impersonateId}
-                  onChange={(e) => setImpersonateId(e.target.value)}
-                />
-              )}
+                  {isLoading && <Typography variant="body2">Loading session…</Typography>}
 
-              {status && (
-                <Alert severity="error" sx={{ mt: 2 }}>
-                  {status}
-                </Alert>
-              )}
-            </CardContent>
+                  {!isLoading && isImpersonating && user && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                      <Typography variant="subtitle2">Currently impersonating</Typography>
+                      <Typography variant="body2">
+                        User: {user.name ?? user.email ?? 'Unknown'}
+                      </Typography>
+                      <Typography variant="body2">User ID: {user.id}</Typography>
+                    </Alert>
+                  )}
 
-            <CardActions>
-              {!isImpersonating ? (
-                <Button variant="contained" onClick={handleImpersonate} disabled={!impersonateId}>
-                  Start Impersonation
-                </Button>
-              ) : (
-                <Button variant="outlined" color="warning" onClick={handleStopImpersonating}>
-                  End Impersonation
-                </Button>
-              )}
-            </CardActions>
-          </Card>
-        </Grid>
+                  {!isLoading && !isImpersonating && (
+                    <TextField
+                      fullWidth
+                      label="User ID to impersonate"
+                      size="small"
+                      value={impersonateId}
+                      onChange={(e) => setImpersonateId(e.target.value)}
+                    />
+                  )}
 
-        {/* Ban / Unban */}
-        <Grid size={{ xs: 12, md: 6 }}>
-          <Card>
-            <CardContent>
-              <Typography variant="h6">Ban / Unban User</Typography>
+                  {status && (
+                    <Alert severity="error" sx={{ mt: 2 }}>
+                      {status}
+                    </Alert>
+                  )}
+                </CardContent>
 
-              <TextField
-                fullWidth
-                value={banUserId}
-                onChange={(e) => setBanUserId(e.target.value)}
-                label="User ID"
-                size="small"
-                sx={{ mb: 1 }}
-              />
+                <CardActions>
+                  {!isImpersonating ? (
+                    <Button
+                      variant="contained"
+                      onClick={handleImpersonate}
+                      disabled={!impersonateId}
+                    >
+                      Start Impersonation
+                    </Button>
+                  ) : (
+                    <Button variant="outlined" color="warning" onClick={handleStopImpersonating}>
+                      End Impersonation
+                    </Button>
+                  )}
+                </CardActions>
+              </Card>
+            </Grid>
 
-              <TextField
-                fullWidth
-                value={banReason}
-                onChange={(e) => setBanReason(e.target.value)}
-                label="Ban Reason"
-                size="small"
-                sx={{ mb: 1 }}
-              />
+            {/* Ban / Unban */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Card sx={{ height: '100%' }}>
+                <CardContent>
+                  <Typography variant="h6">Ban / Unban User</Typography>
 
-              {banFeedback && (
-                <Alert severity="info" sx={{ mt: 1 }}>
-                  {banFeedback}
-                </Alert>
-              )}
-            </CardContent>
+                  <TextField
+                    fullWidth
+                    value={banUserId}
+                    onChange={(e) => setBanUserId(e.target.value)}
+                    label="User ID"
+                    size="small"
+                    sx={{ mb: 1 }}
+                  />
 
-            <CardActions>
-              <Button color="error" onClick={handleBan}>
-                Ban User
-              </Button>
-              <Button color="success" onClick={handleUnban}>
-                Unban User
-              </Button>
-            </CardActions>
-          </Card>
-        </Grid>
+                  <TextField
+                    fullWidth
+                    value={banReason}
+                    onChange={(e) => setBanReason(e.target.value)}
+                    label="Ban Reason"
+                    size="small"
+                    sx={{ mb: 1 }}
+                  />
 
-        {/* Auto updates */}
-        <Grid size={{ xs: 12 }}>
-          <AutoUpdates />
-        </Grid>
+                  {banFeedback && (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      {banFeedback}
+                    </Alert>
+                  )}
+                </CardContent>
 
-        {/* User Requests */}
-        <Grid size={{ xs: 12 }}>
+                <CardActions>
+                  <Button color="error" onClick={handleBan}>
+                    Ban User
+                  </Button>
+                  <Button color="success" onClick={handleUnban}>
+                    Unban User
+                  </Button>
+                </CardActions>
+              </Card>
+            </Grid>
+          </Grid>
+
+          {/* User Requests */}
           <UserRequests
             onOpenInEditor={(mangaId, url) =>
               setCorrectionTarget((prev) => ({ mangaId, url, n: (prev?.n ?? 0) + 1 }))
             }
           />
-        </Grid>
 
-        {/* Correct manga data */}
-        <Grid size={{ xs: 12 }}>
-          <MangaCorrection key={correctionTarget?.n ?? 0} open={correctionTarget} />
-        </Grid>
+          {/* Data health */}
+          <DataHealth
+            onOpenInEditor={(mangaId) =>
+              setCorrectionTarget((prev) => ({ mangaId, n: (prev?.n ?? 0) + 1 }))
+            }
+          />
 
-        {/* Data health */}
-        <Grid size={{ xs: 12 }}>
-          <DataHealth />
-        </Grid>
-
-        {/* Reports / Placeholder */}
-        <Grid size={{ xs: 12 }}>
+          {/* Reports / Placeholder */}
           <Card>
             <CardContent>
               {/* <Button onClick={() => navigate('/admin/users')}>User Management</Button>
@@ -218,8 +222,16 @@ export default function AdminTools() {
               </Button>
             </CardContent>
           </Card>
-        </Grid>
-      </Grid>
+        </Stack>
+
+        <Stack spacing={3} sx={{ flex: 1, minWidth: 0, width: '100%' }}>
+          {/* Auto updates */}
+          <AutoUpdates />
+
+          {/* Correct manga data */}
+          <MangaCorrection key={correctionTarget?.n ?? 0} open={correctionTarget} />
+        </Stack>
+      </Box>
     </Box>
   );
 }

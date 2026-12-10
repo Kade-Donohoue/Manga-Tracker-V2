@@ -14,16 +14,29 @@ import { recommendations, userData, userRequests } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { preview } from '@/lib/logger';
 import { kumoFetch } from '@/lib/kumo';
+import { trackedInSeries } from '@/lib/mangaLinks';
 
 const addRouter = createRouter();
 
 addRouter.post('/addManga', zValidator('json', addMangaSchema), async (c) => {
   const currentUser: User = c.get('user');
-  const { urls, userCat } = c.req.valid('json');
+  const { urls, userCat, switchFrom } = c.req.valid('json');
 
   if (urls && urls.length <= 0) return c.json({ Message: 'No Urls Provided!' }, 500);
 
-  c.var.log.set({ urlCount: urls.length, userCat });
+  if (switchFrom) {
+    if (urls.length !== 1) {
+      return c.json({ message: 'Switching sources takes exactly one URL' }, 400);
+    }
+    const tracked = await createDb(c.env)
+      .select({ mangaId: userData.mangaId })
+      .from(userData)
+      .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, switchFrom)))
+      .get();
+    if (!tracked) return c.json({ message: 'You are not tracking that manga' }, 404);
+  }
+
+  c.var.log.set({ urlCount: urls.length, userCat, switchFrom: switchFrom ?? null });
 
   const query = new URLSearchParams(urls.map((url) => ['urls', url]));
   const mangaReq: any = await kumoFetch(c.env, `/getManga?${query}`);
@@ -71,6 +84,7 @@ addRouter.post('/addManga', zValidator('json', addMangaSchema), async (c) => {
           timestamp: Date.now(),
           userCat: userCat,
           userId: currentUser.id,
+          ...(switchFrom && { switchFrom }),
         }),
         { expirationTtl: 3600 }
       )
@@ -115,6 +129,8 @@ addRouter.post('/checkStatus', zValidator('json', addStatusSchema), async (c) =>
       url: curStat.url,
       mangaId: curStat.mangaId,
       error: curStat.error,
+      /** Already read on another site; the user chooses which to keep (resolveDuplicate) */
+      duplicateOf: curStat.duplicateOf,
     });
   }
 
@@ -125,6 +141,26 @@ addRouter.post('/recomended', zValidator('json', addRecomendedSchema), async (c)
   const db = createDb(c.env);
   const currentUser: User = c.get('user');
   const { mangaId, index, currentChap, userCat } = c.req.valid('json');
+
+  // Already reading this series (this entry or another site's): never overwrite their place or
+  // category, and never add a second copy. The recommendation just counts as accepted.
+  const mine = await trackedInSeries(db, currentUser.id, mangaId);
+  if (mine) {
+    const accepted = await db
+      .update(recommendations)
+      .set({ status: 'accepted' })
+      .where(
+        and(eq(recommendations.receiverId, currentUser.id), eq(recommendations.mangaId, mangaId))
+      )
+      .returning({ recommenderId: recommendations.recommenderId });
+    await bumpSync(
+      db,
+      [currentUser.id, ...accepted.map((r) => r.recommenderId)],
+      'friends',
+      c.var.log
+    );
+    return c.json({ message: 'Already in your list. Kept your place.', alreadyTracking: true });
+  }
 
   const upsertResult = await db
     .insert(userData)
@@ -193,7 +229,7 @@ addRouter.post('/request', zValidator('json', addUserRequestSchema), async (c) =
     requestID: string;
     userID: string;
     mangaId: string;
-    type: 'altStats' | 'updateCoverImage' | 'fullUpdate' | 'linkSites';
+    type: (typeof userRequests.$inferInsert)['type'];
     submittedTime: number;
     status: 'pending';
     notes?: string;

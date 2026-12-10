@@ -31,6 +31,8 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AppBindings } from '@/lib/types';
 import { preview } from '@/lib/logger';
 import { bumpSyncForReaders } from '@/lib/sync';
+import { linkManga, storeExternalIds } from '@/lib/mangaLinks';
+import { findTrackedDuplicate, switchSource } from '@/lib/sourceSwitch';
 import {
   keepUnlessEmptyList,
   parseList,
@@ -172,6 +174,8 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
     timestamp: number;
     userCat: string;
     userId: string;
+    /** Switching sources: the manga this one replaces in the user's list (see addMangaSchema) */
+    switchFrom?: string;
   } = JSON.parse(userDataKV);
 
   c.var.log.set({
@@ -181,9 +185,7 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
     scrapeMs: Date.now() - fetchData.timestamp,
   });
 
-  const authors = JSON.stringify(
-    newMangaData.authors ?? splitLegacyAuthor(newMangaData.author)
-  );
+  const authors = JSON.stringify(newMangaData.authors ?? splitLegacyAuthor(newMangaData.author));
   const titles = JSON.stringify(titleList(newMangaData.mangaName, newMangaData.titles));
 
   let newMangaId = crypto.randomUUID();
@@ -225,58 +227,110 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
     })
     .returning({ mangaId: mangaData.mangaId });
 
-  await db
-    .insert(userData)
-    .values({
-      userID: fetchData.userId,
-      mangaId: mangaId[0].mangaId,
-      currentIndex: newMangaData.currentIndex,
-      currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
-      userCat: fetchData.userCat,
-      interactTime: sql`CURRENT_TIMESTAMP`,
-      addedAt: sql`CURRENT_TIMESTAMP`,
-      userCoverIndex: -1,
-    })
-    .onConflictDoUpdate({
-      target: [userData.userID, userData.mangaId],
-      set: {
-        currentIndex: newMangaData.currentIndex,
-        currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
-        userCat: fetchData.userCat,
-        interactTime: sql`CURRENT_TIMESTAMP`,
-      },
-    })
-    .returning({ addedAt: userData.addedAt });
+  const savedId = mangaId[0].mangaId;
+
+  // Tracker IDs, then link it to the series' entries on other sites
+  try {
+    await storeExternalIds(db, [{ mangaId: savedId, externalIds: newMangaData.externalIds }]);
+    const { changed } = await linkManga(db, [savedId]);
+    if (changed.length) c.var.log.set({ linkedManga: changed.length });
+  } catch (err) {
+    // Linking is extra; the add itself must still go through
+    c.var.log.warn('Linking the saved manga failed', { mangaId: savedId, err: String(err) });
+  }
 
   if (mangaId[0].mangaId === newMangaId) {
     await db.insert(mangaStats).values({
       type: 'mangaCount',
       value: 1,
-      mangaId: mangaId[0].mangaId,
+      mangaId: savedId,
     });
   }
 
   await db.insert(mangaStats).values({
     type: 'chapCount',
     value: statChapterCeiling(newMangaData.chapterTextList),
-    mangaId: mangaId[0].mangaId,
+    mangaId: savedId,
   });
-  await db
-    .insert(userStats)
-    .values({ userID: fetchData.userId, type: 'newManga', value: 1, mangaId: mangaId[0].mangaId });
-  await db.insert(userStats).values({
-    userID: fetchData.userId,
-    type: 'chapsRead',
-    value: Math.min(
-      parseFloat(newMangaData.chapterTextList.split(',')[newMangaData.currentIndex] ?? '') || 0,
-      statChapterCeiling(newMangaData.chapterTextList)
-    ),
-    mangaId: mangaId[0].mangaId,
-  });
+
+  // Switching sources: this manga takes the old one's place in the user's list. If that's gone
+  // (removed while this was scraping), it's an ordinary add.
+  const switched =
+    fetchData.switchFrom && fetchData.switchFrom !== savedId
+      ? await switchSource(
+          db,
+          fetchData.userId,
+          fetchData.switchFrom,
+          savedId,
+          newMangaData.currentIndex
+        )
+      : null;
+  if (switched && !switched.ok) {
+    c.var.log.warn('Source switch fell back to an add', {
+      switchFrom: fetchData.switchFrom,
+      reason: switched.message,
+    });
+  }
+  c.var.log.set({ switchedFrom: switched?.ok ? fetchData.switchFrom : null });
+
+  // An add of a series the user already reads on another site: the add goes through, and the
+  // user picks which one to keep (POST /data/update/resolveDuplicate)
+  const duplicateOf = switched?.ok
+    ? null
+    : await findTrackedDuplicate(db, fetchData.userId, savedId).catch((err) => {
+        c.var.log.warn('Duplicate check failed', { err: String(err) });
+        return null;
+      });
+  c.var.log.set({ duplicateOf: duplicateOf?.mangaId ?? null });
+
+  if (!switched?.ok) {
+    await db
+      .insert(userData)
+      .values({
+        userID: fetchData.userId,
+        mangaId: savedId,
+        currentIndex: newMangaData.currentIndex,
+        currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
+        userCat: fetchData.userCat,
+        interactTime: sql`CURRENT_TIMESTAMP`,
+        addedAt: sql`CURRENT_TIMESTAMP`,
+        userCoverIndex: -1,
+      })
+      .onConflictDoUpdate({
+        target: [userData.userID, userData.mangaId],
+        set: {
+          currentIndex: newMangaData.currentIndex,
+          currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
+          userCat: fetchData.userCat,
+          interactTime: sql`CURRENT_TIMESTAMP`,
+        },
+      });
+
+    // A second copy of a series isn't a new manga, and its chapters were already counted
+    if (!duplicateOf) {
+      await db
+        .insert(userStats)
+        .values({ userID: fetchData.userId, type: 'newManga', value: 1, mangaId: savedId });
+      await db.insert(userStats).values({
+        userID: fetchData.userId,
+        type: 'chapsRead',
+        value: Math.min(
+          parseFloat(newMangaData.chapterTextList.split(',')[newMangaData.currentIndex] ?? '') || 0,
+          statChapterCeiling(newMangaData.chapterTextList)
+        ),
+        mangaId: savedId,
+      });
+    }
+  }
 
   await c.env.KV.put(
     `fetchStatus:${fetchId}`,
-    JSON.stringify({ ...fetchData, mangaId: mangaId[0].mangaId, status: 'Success' })
+    JSON.stringify({
+      ...fetchData,
+      mangaId: mangaId[0].mangaId,
+      status: 'Success',
+      ...(duplicateOf && { duplicateOf }),
+    })
   );
   c.var.log.set({ mangaId: mangaId[0].mangaId, newManga: mangaId[0].mangaId === newMangaId });
 
@@ -622,6 +676,19 @@ adminRouter.post('/updateManga', async (c) => {
     }
   }
 
+  // Tracker IDs and titles come with the metadata (alongside the cover check, about weekly per
+  // manga); link the manga that sent either. Extra, so a failure doesn't fail the update.
+  let linked = 0;
+  try {
+    await storeExternalIds(db, present);
+    const relink = present
+      .filter((m) => Object.keys(m.externalIds ?? {}).length > 0 || (m.titles?.length ?? 0) > 0)
+      .map((m) => m.mangaId);
+    if (relink.length) linked = (await linkManga(db, relink)).changed.length;
+  } catch (err) {
+    c.var.log.warn('updateManga: linking failed', { err: String(err) });
+  }
+
   // Chapter lists. Each statement carries whole lists, so keep batches small.
   let newChapters = 0;
   let chaptersWritten = 0;
@@ -644,7 +711,9 @@ adminRouter.post('/updateManga', async (c) => {
         )
         .returning({ mangaId: mangaData.mangaId })
     );
-    const results = await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
+    const results = await db.batch(
+      statements as [(typeof statements)[number], ...typeof statements]
+    );
 
     const applied = chunk.filter((w, i) => {
       if ((results[i] as unknown[]).length > 0) return true;
@@ -694,6 +763,7 @@ adminRouter.post('/updateManga', async (c) => {
     chaptersWritten,
     chaptersConfirmed: confirmed.length,
     newChapters,
+    linked,
     missing: missing.length,
     ...(missing.length ? { missingIds: preview(missing) } : {}),
   });
@@ -844,8 +914,8 @@ adminRouter.get('/adminManga/:mangaId', async (c) => {
 
 /** Queue a full refetch from a chapter URL; returns a job id for refetchStatus. */
 adminRouter.post('/refetchManga', zValidator('json', refetchMangaSchema), async (c) => {
-  const { mangaId, url } = c.req.valid('json');
-  const started = await startRefetch(c.env, createDb(c.env), mangaId, url);
+  const { mangaId, url, preview: previewOnly } = c.req.valid('json');
+  const started = await startRefetch(c.env, createDb(c.env), mangaId, url, previewOnly);
   if (!started.ok) return c.json({ message: started.message }, started.status);
   return c.json({ jobId: started.jobId, site: started.site, url: started.url });
 });

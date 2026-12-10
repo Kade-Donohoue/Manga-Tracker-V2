@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Spotlight: auto-save</title>
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="spotlight.css">
+<style>
+  .browser { left: 150px; top: 262px; width: 980px; height: 640px; }
+  .float-pill { position: absolute; left: 172px; top: 726px; z-index: 5; }
+  .float-pill > *, .float-toast > * { zoom: 1.4; }
+  .float-toast { position: absolute; right: 172px; top: 700px; z-index: 5; }
+</style></head>
+<body><div class="stage">
+  <div class="top">
+    <h1 class="headline">Finish a chapter. <span class="accent">It's saved.</span></h1>
+    <p class="lede">Read on the sites you already use. Reach the end of a chapter and Tomari syncs your place.</p>
+  </div>
+  <div class="browser" data-reader data-scroll="-330"></div>
+  <div class="float-pill"><div class="pill tracking"><span class="dot"></span><span>Tracking · synced</span></div></div>
+  <div class="float-toast"><div class="toast success">Progress saved for "The Lantern Keeper's Apprentice"</div></div>
+</div>
+<script src="reader.js"></script>
+</body></html>
