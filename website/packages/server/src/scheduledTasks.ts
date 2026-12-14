@@ -4,11 +4,12 @@ import {
   globalDailyStats,
   mangaData,
   mangaStats,
+  trackingIssues,
   userData,
   userStats,
 } from '@/db/schema';
 import { Environment } from '@/env';
-import { and, count, eq, gte, inArray, or, sql, sum } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lt, or, sql, sum } from 'drizzle-orm';
 import { chunkArray, condValue } from '@/utils';
 import { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from '@/db/schema';
@@ -36,12 +37,22 @@ export async function scheduled(event: ScheduledEvent, env: Environment, ctx: Ex
     const results = await Promise.allSettled([
       timed('userStats', () => generateUserStatsSnapshot(db, date)),
       timed('globalStats', () => generateGlobalStatsSnapshot(db, date)),
+      timed('pruneTrackingIssues', () => pruneTrackingIssues(db)),
     ]);
     const failed = results.filter((r) => r.status === 'rejected');
     log.flush({ outcome: failed.length ? 'failed' : 'ok' });
     // Rethrow so the invocation still counts as failed in the Workers dashboard
     if (failed.length) throw (failed[0] as PromiseRejectedResult).reason;
   });
+}
+
+/** Extension tracking issue reports are kept this long (admin page "Tracking issues") */
+export const TRACKING_ISSUE_RETENTION_DAYS = 30;
+
+async function pruneTrackingIssues(db: DrizzleD1Database<typeof schema>) {
+  const cutoff = Date.now() - TRACKING_ISSUE_RETENTION_DAYS * 86_400_000;
+  const result = await db.delete(trackingIssues).where(lt(trackingIssues.receivedAt, cutoff)).run();
+  getLog().set({ prunedTrackingIssues: result.meta?.changes ?? 0 });
 }
 
 /** Run a cron step, recording its duration (and error) on the cron's log line. */
@@ -52,7 +63,7 @@ async function timed(step: string, fn: () => Promise<void>) {
     await fn();
     log.set({ [`${step}Ms`]: Date.now() - start });
   } catch (err) {
-    log.error(`${step} snapshot failed`, err, { step, [`${step}Ms`]: Date.now() - start });
+    log.error(`${step} failed`, err, { step, [`${step}Ms`]: Date.now() - start });
     throw err;
   }
 }

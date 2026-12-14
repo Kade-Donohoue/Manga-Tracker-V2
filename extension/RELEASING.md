@@ -71,6 +71,21 @@ The store extension's ID must be in the server's `TRUSTED_ORIGINS`
 
 ## Releasing an update
 
+**Guided:** `pnpm release` walks through the steps below, asking before each one (y = do it,
+s = skip, q = stop). It suggests the version bump, lints the Firefox build, offers to commit,
+checks Chrome can take the version *before* Firefox ships, then releases Firefox and submits
+Chrome. Once Chrome's review passes, `pnpm release --finish` does step 5 (sets
+`EXTENSION_CHROME_VERSION` and deploys the server), again asking first. Nothing is pushed.
+
+**All at once:** `pnpm release:all` (no questions) lints Firefox, checks Chrome, then runs
+`release:firefox` and `release:chrome`, stopping at the first failure. Bump and commit first;
+step 5 is still by hand (or `pnpm release --finish`).
+
+`pnpm lint:firefox` on its own builds Firefox and runs Mozilla's linter (errors fail; known
+harmless warnings are marked "expected").
+
+### The steps
+
 1. **Bump the version** in `package.json` (`"version"`). Both stores refuse a version they've
    already seen, and a Firefox version can never be signed twice.
 2. **Commit** the release (`extension: vX.Y.Z`), so what ships is what's in git; Mozilla gets
@@ -91,7 +106,8 @@ The store extension's ID must be in the server's `TRUSTED_ORIGINS`
    ```
    1. Refuses if the version is already in the store or another version is still in review.
    2. Builds and zips, checks the zip's version, uploads it and submits it for review.
-   3. Google publishes it when review passes. Check with `pnpm release:chrome --status`.
+   3. Google publishes it when review passes. Check with `pnpm release:chrome --status`
+      (`--check` only says whether this version could be submitted now).
 5. **When the Chrome version is live** (`--status` says so): in
    `website/packages/server/wrangler.jsonc`, set `"EXTENSION_CHROME_VERSION": "X.Y.Z"` under
    `env.production.vars`, then `pnpm deploy:server` from the repo root. That turns on the site's
@@ -113,11 +129,15 @@ The store extension's ID must be in the server's `TRUSTED_ORIGINS`
 
 ## Troubleshooting
 
+To see Mozilla's warnings before uploading: `pnpm lint:firefox`.
+
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `Set AMO_JWT_ISSUER and AMO_JWT_SECRET` | `.env.release` missing or empty | See [Firefox setup](#firefox-addonsmozillaorg) |
 | `Version X is already released` | Version already in `updates.json` | Bump `version` |
 | Mozilla: `Unsupported file type` | Old web-ext (8.x) on Node 22+ | The script pins web-ext 10.8.0; don't downgrade it |
+| Mozilla warning: `Unsafe assignment to innerHTML` (popup) | React's own code in the popup bundle | Expected; nothing to fix |
+| Mozilla warning: `data_collection_permissions` missing | The declaration was removed from `package.json` (`browser_specific_settings.gecko`) | Put it back; it must list what the extension sends (currently `authenticationInfo`, `websiteContent`, `browsingActivity`) |
 | Mozilla: version already exists | It was submitted before (script or website) | Bump `version` |
 | `wrangler … The specified key does not exist` on the first release | No `updates.json` in the bucket yet | Expected; the script starts a new one |
 | Chrome: `Chrome Web Store API has not been used in project …` | API not enabled | Enable it (the message has a link); wait a few minutes |

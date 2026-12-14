@@ -10,6 +10,7 @@ import { connection } from '../redis';
 import { Page, Route } from 'patchright';
 import { COMIX_HARVEST_CHAPTERS_JS } from './comixHarvestChapters';
 import { createLogger, isLevelEnabled } from '../logger';
+import { ComixKey, decrypt, ENCRYPTED_BODY_VERSION, KEY_MATERIAL_LENGTH, keyFrom, signedUrl } from './comixApi';
 
 const log = createLogger('comix');
 
@@ -19,6 +20,20 @@ const ENABLED = siteSettings(SITE_KEY).enabled;
 
 // Comix's own official group; preferred when deduplicating (same as the keiyoushi extension)
 const OFFICIAL_GROUP_ID = 10702;
+/**
+ * Comix's domains, tried in order: the primary, then the mirrors. Comix moves domains
+ * (comix.to -> comix.li in Dec 2026); its hub https://mycomix.info/ lists the current ones.
+ * Only the path of a submitted URL is used, so URLs on a retired domain still work.
+ */
+const COMIX_PRIMARY = 'https://comix.li';
+const COMIX_FALLBACKS = ['https://comix.st', 'https://comix.ws'];
+/** Where a retired domain (comix.to) redirects its title pages */
+const DOMAIN_MOVE_PATH = '/user/domain-move';
+/** Rows per API chapter-list page; the page itself asks for 20 */
+const API_CHAPTER_PAGE_LIMIT = 100;
+/** Guard against a meta.lastPage that never ends (100k chapters) */
+const API_MAX_PAGES = 1000;
+const API_TIMEOUT_MS = 30_000;
 /** Hard cap on one chapter-list harvest (~959 rows took ~5-8 min with pacing). */
 const HARVEST_TIMEOUT_MS = 20 * 60 * 1000;
 
@@ -137,6 +152,87 @@ async function readDetailFromDom(page: Page, fallbackTitle: string) {
       title: document.querySelector('h1.mpage__title')?.textContent?.trim() || fallbackTitle,
     };
   }, fallbackTitle);
+}
+
+/**
+ * The API signing key the site's script keeps on a plain object under an obfuscated global, as
+ * { kid, material() }. Read in the page's main world, where the site's globals are.
+ */
+async function readSiteKey(page: Page): Promise<ComixKey | null> {
+  const raw = await page
+    .evaluate(
+      (length) => {
+        const isKey = (v: any) =>
+          !!v && typeof v === 'object' && typeof v.kid === 'string' && typeof v.material === 'function';
+        for (const name of Object.getOwnPropertyNames(globalThis)) {
+          let holder: any;
+          try {
+            holder = (globalThis as any)[name];
+          } catch {
+            continue;
+          }
+          if (!holder || typeof holder !== 'object') continue;
+          const proto = Object.getPrototypeOf(holder);
+          if (proto !== null && proto !== Object.prototype) continue;
+          for (const k of Object.getOwnPropertyNames(holder)) {
+            let value: any;
+            try {
+              value = holder[k];
+            } catch {
+              continue;
+            }
+            if (!isKey(value)) continue;
+            const material = value.material();
+            if (material && material.length === length) {
+              return { kid: value.kid as string, material: Array.from(material as ArrayLike<number>) };
+            }
+          }
+        }
+        return null;
+      },
+      KEY_MATERIAL_LENGTH,
+      {},
+      false
+    )
+    .catch(() => null);
+  return raw ? keyFrom(raw.kid, raw.material) : null;
+}
+
+/** GET a signed API URL from the page and return its decrypted `result` */
+async function callApi<T>(page: Page, key: ComixKey, url: URL): Promise<T> {
+  const res = await page.evaluate(
+    async ({ href, timeoutMs }) => {
+      const r = await fetch(href, {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-Rt': '0' },
+        credentials: 'include',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return { status: r.status, enc: r.headers.get('x-enc'), body: btoa(bin) };
+    },
+    { href: signedUrl(key, url).href, timeoutMs: API_TIMEOUT_MS }
+  );
+  const bytes = Buffer.from(res.body, 'base64');
+
+  if (res.status !== 200) {
+    let detail = '';
+    try {
+      const refusal = JSON.parse(bytes.toString('utf8'));
+      detail = refusal?.error ?? refusal?.code ?? '';
+    } catch {}
+    throw new Error(`HTTP ${res.status}${detail ? ` ${detail}` : ''}`);
+  }
+  if (res.enc && res.enc !== ENCRYPTED_BODY_VERSION) {
+    throw new Error(`unsupported response encryption x-enc: ${res.enc}`);
+  }
+  const text = res.enc ? decrypt(key, bytes) : bytes.toString('utf8');
+  const json = JSON.parse(text);
+  if (!json || typeof json !== 'object' || !('result' in json)) throw new Error('unexpected API response');
+  return json.result as T;
 }
 
 export const comixQueue = new Queue(comix, {
@@ -277,10 +373,8 @@ export async function getManga(
     job.updateProgress(0);
     jobLog('Parsing URL');
 
+    // Only the path is used, so URLs on a retired domain (comix.to) still work
     const parts = new URL(url).pathname.split('/').filter(Boolean);
-
-
-    const overviewUrl = `https://comix.to/title/${parts[1]}/`;
 
     const mangaSegment = parts[1];
     const chapterSegment = parts[2];
@@ -301,11 +395,43 @@ export async function getManga(
       popup.close().catch(() => {});
     });
 
-    jobLog('Loading title page for chapter list');
-    await page.goto(`https://comix.to/title/${mangaSegment}`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 30000,
-    });
+    // The primary domain, or the first mirror whose title page loads
+    let base = '';
+    for (const candidate of [COMIX_PRIMARY, ...COMIX_FALLBACKS]) {
+      jobLog(`Loading title page on ${candidate}`);
+      let failure = '';
+      try {
+        const target = `${candidate}/title/${mangaSegment}`;
+        await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(async (err) => {
+          // A domain visited for the first time reloads itself (setting its cookies), which cuts
+          // off the goto; let that navigation finish, then check where it landed as usual
+          if (!String(err).includes('interrupted by another navigation')) throw err;
+          await page.waitForURL((u) => u.pathname.startsWith('/title/'), {
+            waitUntil: 'domcontentloaded',
+            timeout: 30000,
+          });
+        });
+        const landed = new URL(page.url());
+        // A retired domain redirects to its "we moved" page; anything off /title/ is the same problem
+        if (landed.pathname.startsWith(DOMAIN_MOVE_PATH) || !landed.pathname.startsWith('/title/')) {
+          failure = `redirected to ${landed.host}${landed.pathname}`;
+        }
+      } catch (err) {
+        failure = err instanceof Error ? err.message.split('\n')[0] : String(err);
+      }
+      if (failure) {
+        jobLog(`${candidate} failed (${failure}); trying the next domain`);
+        log.warn(`Comix domain ${candidate} failed: ${failure}`);
+        // Leave the failed load (and Chrome's error page) behind before the next domain
+        await page.goto('about:blank').catch(() => {});
+        continue;
+      }
+      base = new URL(page.url()).origin;
+      break;
+    }
+    if (!base) throw new Error('No Comix domain loaded the title page');
+
+    const overviewUrl = `${base}/title/${mangaSegment}/`;
 
     // The harvester takes the manga id from "/title/{id}-{slug}" and uses it to ignore other
     // titles' chapter links. A slugless URL ("/title/55kym") still renders, so reload it with the slug.
@@ -329,7 +455,7 @@ export async function getManga(
 
       if (sluggedPath) {
         jobLog(`Reloading slugged title page ${sluggedPath}`);
-        await page.goto(`https://comix.to${sluggedPath}`, {
+        await page.goto(`${base}${sluggedPath}`, {
           waitUntil: 'domcontentloaded',
           timeout: 30000,
         });
@@ -380,7 +506,7 @@ export async function getManga(
       chapterResult = { kind: 'unchanged' };
     } else {
       // 2. Page only until a chapter we already have (usually the first page)
-      const harvest = await getChapterList(page, mangaId, shortcut ? knownIds : []);
+      const harvest = await getChapterList(page, base, mangaId, shortcut ? knownIds : []);
 
       if (shortcut && harvest.stoppedAtKnown) {
         const { chapters } = dedupeChapters(harvest.chapters, url);
@@ -437,7 +563,7 @@ export async function getManga(
       if (!title) title = 'Unknown Title';
 
       if (!posterPath) throw new Error('Unable to find cover image');
-      const imageUrl = new URL(posterPath, 'https://comix.to/').href;
+      const imageUrl = new URL(posterPath, base + '/').href;
 
       jobLog('Downloading cover image');
 
@@ -515,16 +641,98 @@ export async function getManga(
     }
   }
 
+  /**
+   * The chapter list (newest first), from the API when it works, otherwise by paging the list on
+   * the page. With knownIds, stops at the first page holding one of them (stoppedAtKnown).
+   */
   async function getChapterList(
+    page: Page,
+    base: string,
+    mangaId: string,
+    knownIds: number[] = []
+  ): Promise<ChapterListResult> {
+    if (siteSettings(SITE_KEY).chapterListApi !== false) {
+      try {
+        return await fetchChapterListFromApi(page, base, mangaId, knownIds);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await jobLog(`[Comix] API chapter list failed (${reason}); paging the list on the page instead`);
+        log.warn(`Comix API chapter list failed for ${mangaId}: ${reason}`);
+      }
+    }
+    return harvestChapterList(page, mangaId, knownIds);
+  }
+
+  /**
+   * Signs the API's chapter-list requests with the page's own key, so pages can be 100 rows
+   * instead of the 20 the page asks for (see comixApi.ts). The requests are sent from the page,
+   * with its cookies, and pass through the route handler's pacing like the page's own.
+   */
+  async function fetchChapterListFromApi(
+    page: Page,
+    base: string,
+    mangaId: string,
+    knownIds: number[]
+  ): Promise<ChapterListResult> {
+    const key = await readSiteKey(page);
+    if (!key) throw new Error('signing key not found on the page');
+
+    const known = new Set(knownIds);
+    const byId = new Map<number, ApiChapter>();
+    let total: number | null = null;
+    for (let pageNo = 1; pageNo <= API_MAX_PAGES; pageNo++) {
+      const url = new URL(`${base}/api/v1/manga/${mangaId}/chapters`);
+      url.searchParams.set('page', String(pageNo));
+      url.searchParams.set('limit', String(API_CHAPTER_PAGE_LIMIT));
+      url.searchParams.set('order[number]', 'desc');
+      url.searchParams.set('v', '0');
+      url.searchParams.set('w', '0');
+      const result = await callApi<ApiChapterPage>(page, key, url);
+
+      const items = result.items ?? [];
+      for (const ch of items) if (!byId.has(ch.id)) byId.set(ch.id, ch);
+      total = result.meta?.total ?? total;
+      const lastPage = result.meta?.lastPage ?? pageNo;
+      await jobLog(
+        `[Comix] API page ${pageNo}/${lastPage}: +${items.length} rows, ${byId.size}${total != null ? ` of ${total}` : ''}`
+      );
+
+      if (items.some((ch) => known.has(ch.id))) {
+        return { chapters: toComixChapters(byId), complete: false, stoppedAtKnown: true, reportedTotal: total };
+      }
+      if (pageNo >= lastPage || items.length === 0) break;
+    }
+
+    // An upload landing mid-walk shifts rows between pages; a short count means one was missed
+    if (total != null && byId.size < total) {
+      throw new Error(`incomplete (${byId.size}/${total})`);
+    }
+    if (!byId.size) throw new Error('no chapters returned');
+    return { chapters: toComixChapters(byId), complete: true, stoppedAtKnown: false, reportedTotal: total };
+  }
+
+  function toComixChapters(byId: Map<number, ApiChapter>): ComixChapter[] {
+    return Array.from(byId.values()).map((ch) => ({
+      id: ch.id,
+      number: ch.number,
+      title: ch.name ?? '',
+      url: ch.url,
+      votes: ch.votes ?? 0,
+      group: ch.group?.name
+        ? { id: ch.group.id ?? null, name: ch.group.name }
+        : ch.creator?.name
+          ? { id: null, name: ch.creator.name }
+          : null,
+      isOfficial: ch.isOfficial === true,
+      createdAtFormatted: ch.createdAtFormatted,
+    }));
+  }
+
+  async function harvestChapterList(
     page: Page,
     mangaId: string,
     knownIds: number[] = []
-  ): Promise<{
-    chapters: ComixChapter[];
-    complete: boolean;
-    stoppedAtKnown: boolean;
-    reportedTotal: number | null;
-  }> {
+  ): Promise<ChapterListResult> {
     // The harvester clicks the list's "next" control through this, so the click is a real
     // (trusted) mouse event, like the extension's native tap. Patchright runs evaluate in an
     // isolated world where page.exposeFunction bindings aren't visible, so the callback is passed
@@ -591,8 +799,8 @@ export async function getManga(
       { exposeFunctions: true }
     ) as Promise<HarvestResult>;
 
-    // The site serves 20 rows per page (the limit is signed, so it can't be raised) and paging is
-    // paced, so big lists take minutes. Fail instead of hanging if it never finishes.
+    // The page asks for 20 rows at a time (fetchChapterListFromApi signs its own 100-row
+    // requests) and paging is paced, so big lists take minutes this way. Fail instead of hanging if it never finishes.
     let timer: NodeJS.Timeout | undefined;
     const result = await Promise.race([
       harvest,
@@ -731,6 +939,33 @@ interface ComixMangaDetail {
   chapterUpdatedAtFormatted?: string | null;
   /** Tracker links by key (al, mal, mu, md, mb) */
   links?: Record<string, string> | null;
+}
+
+interface ChapterListResult {
+  /** Newest first, every upload (not yet deduplicated) */
+  chapters: ComixChapter[];
+  complete: boolean;
+  /** Stopped at the first page holding a known chapter id */
+  stoppedAtKnown: boolean;
+  reportedTotal: number | null;
+}
+
+/** A row of /api/v1/manga/{id}/chapters */
+interface ApiChapter {
+  id: number;
+  number: number;
+  name?: string | null;
+  url: string;
+  votes?: number;
+  isOfficial?: boolean;
+  createdAtFormatted?: string;
+  group?: { id?: number | null; name?: string | null } | null;
+  creator?: { name?: string | null } | null;
+}
+
+interface ApiChapterPage {
+  items?: ApiChapter[];
+  meta?: { total?: number; lastPage?: number; page?: number };
 }
 
 interface HarvestRoundInfo {

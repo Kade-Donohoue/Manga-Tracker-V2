@@ -1,50 +1,11 @@
-import { logger } from '../shared/logger';
 import type { Message } from '../shared/messaging';
 import { authClient } from '../auth/auth-client';
 import { updateOp } from '../shared/pendingOps';
 import { notifySite } from '../shared/siteBridge';
+import { BACKEND_URL, reportIssue, sendPost } from './api';
+import { drainSaves, sendPendingSave, setUpSaveRetries } from './saves';
 
-const BACKEND_URL = process.env.PLASMO_PUBLIC_BACKEND_URL ?? 'https://manga.kdonohoue.com';
-
-// const session = getSession();
-
-// async function getSession() {
-//   const response = await fetch(extensionApiPath('/api/auth/session'), {
-//     method: 'GET',
-//     credentials: 'include',
-//   });
-
-//   if (!response.ok) {
-//     logger.error('Failed to fetch session:', response.status, response.statusText);
-//     return null;
-//   }
-
-//   const data = await response.json().catch(() => ({}));
-//   return data?.session ?? null;
-// }
-
-function extensionApiPath(path: string) {
-  return `${BACKEND_URL}${path}`;
-}
-
-async function sendPost(path: string, body: unknown) {
-  const session = await authClient.getSession();
-  if (!session.data) {
-    return { ok: false, status: 401, data: { message: 'You must be signed in.' } };
-  }
-
-  const response = await fetch(extensionApiPath(path), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    credentials: 'include',
-    body: JSON.stringify(body),
-  });
-
-  const json = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, data: json };
-}
+setUpSaveRetries();
 
 async function fetchUserCategories() {
   return sendPost('/api/data/pull/pullUserCategories', {});
@@ -68,6 +29,8 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
       if (msg.type === 'GET_SESSION') {
         const session = await authClient.getSession();
         sendResponse({ authenticated: Boolean(session.data) });
+        // Pages ask on every load: a good moment for saves that are due a retry
+        if (session.data) void drainSaves();
         return;
       }
 
@@ -77,43 +40,78 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
         return;
       }
 
-      // msg.mangaData =  {mangaId: string, currentIndex: number, currentChap:string, slugList: string[]}
-      // The outcome is also written to the pending op, since the page that asked may have
-      // navigated away (e.g. to the next chapter) before this finishes.
-      if (msg.type === 'CHAPTER_REACHED') {
-        const { opId } = msg.payload;
-        const response = await sendPost('/api/data/update/updateCurrentIndex', {
-          mangaId: msg.payload.mangaData.mangaId,
-          newIndex: msg.payload.newIndex,
-          // Raw time on the chapter (ms); the server filters outliers when computing stats.
-          // Omitted when unknown so it isn't recorded as a zero-length read.
-          ...(msg.payload.timeSpent > 0 && { timeSpent: Math.round(msg.payload.timeSpent) }),
+      // The save's details are on its pending op, which also gets the outcome, since the page
+      // that asked may have navigated away (e.g. to the next chapter) before this finishes.
+      if (msg.type === 'SAVE_PENDING') {
+        sendResponse(await sendPendingSave(msg.payload.opId));
+        return;
+      }
+
+      // No sync bump on the server (like the website's own detail-view close), so open site
+      // tabs pick the new "last interacted" order up on their next load
+      if (msg.type === 'TOUCH_MANGA') {
+        const response = await sendPost('/api/data/update/updateInteractTime', {
+          mangaId: msg.payload.mangaId,
+          newTime: Date.now(),
         });
+        sendResponse({ ok: response.ok });
+        return;
+      }
 
-        if (!response.ok || response.data?.message !== 'Success') {
-          const error = response.data?.message || response.data?.error || `HTTP ${response.status}`;
-          if (opId) await updateOp(opId, { status: 'failed', error, finishedAt: Date.now() });
-          sendResponse({ success: false, error });
-          return;
-        }
-
-        if (opId) await updateOp(opId, { status: 'saved', finishedAt: Date.now() });
-        await notifySite('manga');
-        sendResponse({ success: true, message: response.data?.message });
+      // started: false when the manga was refreshed recently (startedAt says when)
+      if (msg.type === 'REFRESH_CHAPTERS') {
+        const response = await sendPost('/api/data/update/refreshChapters', {
+          mangaId: msg.payload.mangaId,
+        });
+        sendResponse({
+          ok: response.ok,
+          started: response.data?.started === true,
+          startedAt: typeof response.data?.startedAt === 'number' ? response.data.startedAt : null,
+          error: response.ok ? undefined : response.data?.message || `HTTP ${response.status}`,
+        });
         return;
       }
 
       if (msg.type === 'CHECK_TRACKING') {
-        const response = await sendPost('/api/data/pull/isTracking', {
-          sourceId: msg.payload.sourceId,
-        });
+        let response: Awaited<ReturnType<typeof sendPost>>;
+        try {
+          response = await sendPost('/api/data/pull/isTracking', {
+            sourceId: msg.payload.sourceId,
+          });
+        } catch (error) {
+          // Unreachable: "not tracked" would be a guess, so say the check failed instead
+          sendResponse({ isTracking: false, error: 'unreachable', linked: null });
+          return;
+        }
+        // Signed out is expected (the content script asks to sign in); anything else means
+        // there's no answer, and the page must not treat a tracked manga as untracked
+        const failed = !response.ok && response.status !== 401;
+        if (failed) {
+          void reportIssue({
+            reason: 'tracking_check_failed',
+            site: msg.payload.siteName,
+            sourceId: msg.payload.sourceId,
+            url: sender.tab?.url ?? null,
+            details: {
+              status: response.status,
+              error: String(response.data?.message ?? response.data?.error ?? '').slice(0, 300),
+            },
+          });
+        }
 
         sendResponse({
           isTracking: response.ok && response.data?.tracking === true,
+          ...(failed && { error: `HTTP ${response.status}` }),
           mangaData: response.data?.tracked,
           // The same series tracked from another site (missing from older backends)
           linked: response.data?.linked ?? null,
         });
+        return;
+      }
+
+      if (msg.type === 'REPORT_TRACKING_ISSUE') {
+        await reportIssue(msg.payload);
+        sendResponse({ success: true });
         return;
       }
 
@@ -196,7 +194,7 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
     } catch (error) {
       console.error(error);
       const opId = (msg as any)?.payload?.opId;
-      if (opId && (msg.type === 'ADD_TRACKING' || msg.type === 'CHAPTER_REACHED')) {
+      if (opId && msg.type === 'ADD_TRACKING') {
         await updateOp(opId, {
           status: 'failed',
           error: "couldn't reach the tracking server",

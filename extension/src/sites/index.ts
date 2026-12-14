@@ -5,6 +5,7 @@ import { mangadexAdapter } from './mangadex';
 import { mangafireAdapter } from './mangafire';
 import { manganatoAdapter } from './manganato';
 import { mangadotnetAdapter } from './mangadotnet';
+import { atsumaruAdapter } from './atsumaru';
 
 const adapters: SiteAdapter[] = [
   mangadexAdapter,
@@ -13,6 +14,7 @@ const adapters: SiteAdapter[] = [
   comixAdapter,
   manganatoAdapter,
   mangadotnetAdapter,
+  atsumaruAdapter,
 ];
 
 export function getAdapter(): SiteAdapter | null {

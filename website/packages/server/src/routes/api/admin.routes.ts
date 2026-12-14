@@ -25,6 +25,7 @@ import {
 } from '@/schemas/zodSchemas';
 import { chunkArray, chunkByEstimatedSize, estimateRowSize, readJsonBody } from '@/utils';
 import { getRefetchStatus, registerAdminTools, startRefetch } from './adminTools';
+import { registerTrackingIssueRoutes } from './trackingIssues.admin';
 import { kumoFetch } from '@/lib/kumo';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -292,7 +293,9 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
         currentIndex: newMangaData.currentIndex,
         currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
         userCat: fetchData.userCat,
-        interactTime: sql`CURRENT_TIMESTAMP`,
+        // ms, like every other writer (it was CURRENT_TIMESTAMP text, which the "Last
+        // interacted" sort can't compare with numbers). addedAt stays text: its readers take both.
+        interactTime: Date.now(),
         addedAt: sql`CURRENT_TIMESTAMP`,
         userCoverIndex: -1,
       })
@@ -302,7 +305,7 @@ adminRouter.post('/saveManga', zValidator('json', newMangaSchama), async (c) => 
           currentIndex: newMangaData.currentIndex,
           currentChap: newMangaData.chapterTextList.split(',')[newMangaData.currentIndex],
           userCat: fetchData.userCat,
-          interactTime: sql`CURRENT_TIMESTAMP`,
+          interactTime: Date.now(),
         },
       });
 
@@ -970,5 +973,6 @@ adminRouter.get('/autoUpdate/status', (c) => forwardKumo(c, '/autoUpdate/status'
 
 // Request approval, data-health checks and manga merging
 registerAdminTools(adminRouter);
+registerTrackingIssueRoutes(adminRouter);
 
 export default adminRouter;

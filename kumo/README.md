@@ -6,7 +6,7 @@ back to the website's server. It uses [Patchright](https://github.com/Kaliiiiiii
 (a Playwright fork) with BullMQ job queues.
 
 ## Supported sites
-AsuraScans, Comix, MangaDex, MangaDot (`mangadotnet`, mangadot.net), MangaFire, MangaNato. Each can be turned
+AsuraScans, Atsumaru (atsu.moe), Comix, MangaDex, MangaDot (`mangadotnet`, mangadot.net), MangaFire, MangaNato. Each can be turned
 off or rate limited under `sites` in the config.
 
 ## Requirements
@@ -103,3 +103,5 @@ The bearer token is still checked, so a leaked service token alone isn't enough.
 Auto updates never download or upload whole chapter lists when they can avoid it: the website sends each manga's chapter count and a hash of its list, and only new chapters (or, when the list changed in other ways, the whole list) are sent back.
 
 Comix auto updates skip the chapter list when the site's last upload is older than the last check, and otherwise page only until the first known chapter. The weekly cover check (`coverCheckDays`) walks the whole list, catching chapters inserted below the newest one and better uploads of older chapters.
+
+Comix moves domains (comix.to became comix.li in Dec 2026). The primary domain and its mirrors are set at the top of `src/sites/comix.ts` (`COMIX_PRIMARY`, `COMIX_FALLBACKS`; the site's hub mycomix.info lists the current ones). Each job tries the primary first and moves to the next mirror when a domain fails or redirects to its "we moved" page. Only the path of a submitted URL is used, so old comix.to URLs still work, and the `urlBase` sent back is on the domain that worked, so stored links move over on the next auto update. Chapter lists come from the site's API, 100 rows a request (`src/sites/comixApi.ts`), falling back to paging the list on the page if Comix has changed its signing (see `chapterListApi` in CONFIG.md).

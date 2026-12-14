@@ -38,6 +38,7 @@ const DEFAULTS = {
       'auto-update-trigger': 'Auto-update schedule',
       'user-bulk': 'User adds',
       'asura-site': 'Site: Asura',
+      'Atsumaru-site': 'Site: Atsumaru',
       'comix-site': 'Site: Comix',
       'Mangadex-site': 'Site: MangaDex',
       'MangaDotNet-site': 'Site: MangaDot',

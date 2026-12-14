@@ -87,7 +87,7 @@ Two notifications are always sent, whatever these say:
 
 ## `sites`: per-site scraper settings
 
-One entry per site, keyed by the site's name: `asura`, `comix`, `mangadex`, `mangadotnet`,
+One entry per site, keyed by the site's name: `asura`, `atsumaru`, `comix`, `mangadex`, `mangadotnet`,
 `mangafire`, `manganato`. Every field is optional. A missing field (or a missing site) uses that
 site's default from `SITE_DEFAULTS` in [settings.ts](src/settings.ts), so a new scraper works without
 a config entry. `"comix": false` is short for `"comix": { "enabled": false }`.
@@ -107,6 +107,7 @@ a config entry. `"comix": false` is short for `"comix": { "enabled": false }`.
 | `rateLimit` | see below | At most `maxJobs` jobs **started** per `perMs` milliseconds, for this site's queue. `null` = no limit. Partial values merge with the site's default (`{ "perMs": 5000 }` keeps the default `maxJobs`). A site without a default limit needs both numbers. |
 | `jobTimeoutMs` | `300000` (5 min); Comix `1200000` (20 min) | A scrape still running after this many milliseconds fails, freeing the worker (BullMQ has no timeout of its own). Failed scrapes retry with exponential backoff (30 s, then 60 s, ...; 5 s steps for user adds and refetches). |
 | `chapterListGapMs` | Comix: `{ "min": 2500, "max": 5000 }` | **Comix only.** Random gap between chapter-list page requests, shared by every Comix job. Comix blocks paging that is too fast or too evenly spaced. |
+| `chapterListApi` | Comix: `true` | **Comix only.** Read the chapter list from the site's API, 100 rows a request, signing requests with the key the site's own script holds (see `src/sites/comixApi.ts`). If that fails (Comix changes its signing or encryption every week or two), the job falls back to paging the list on the page, 20 rows a click. `false` always pages the list. |
 
 Default rate limits: `asura` 1 job / 2000 ms, `mangafire` 2 jobs / 2000 ms; others none.
 

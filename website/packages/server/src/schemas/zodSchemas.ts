@@ -50,6 +50,11 @@ export const updateMangaTimeSchema = z.object({
   newTime: z.number().int().min(0),
 });
 
+/** The extension asks for a manga's chapter list to be re-scraped (a finished chapter isn't in it) */
+export const refreshChaptersSchema = z.object({
+  mangaId: z.string().min(1).max(64),
+});
+
 export const sendFriendRequestSchema = z.object({
   userName: z.string(),
 });
@@ -322,4 +327,42 @@ export const startAutoUpdateSchema = z.object({
   sendUnchanged: z.boolean().optional(),
   updateSourceIds: z.boolean().optional(),
   sites: z.array(z.string().min(1)).max(50).optional(),
+});
+
+/** Why a chapter didn't save (matches the extension's shared/trackingIssues.ts) */
+export const TRACKING_ISSUE_REASONS = [
+  'chapter_not_in_list',
+  'progress_rejected',
+  'save_failed',
+  'tracking_check_failed',
+  'no_source_id',
+  'tracker_not_found',
+  'server_unreachable',
+] as const;
+
+const shortText = (max: number) => z.string().max(max).nullish();
+
+export const trackingIssueReportSchema = z.object({
+  reason: z.enum(TRACKING_ISSUE_REASONS),
+  site: z.string().min(1).max(40),
+  sourceId: shortText(200),
+  chapterId: shortText(200),
+  chapterNumber: z.number().finite().nullish(),
+  url: shortText(1000),
+  /** Flat reason-specific context; capped so a report stays small */
+  details: z
+    .record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean(), z.null()]))
+    .refine((d) => Object.keys(d).length <= 20, 'Too many details')
+    .nullish(),
+  /** ms since epoch, in the extension */
+  at: z.number().int().positive(),
+  version: shortText(40),
+});
+
+export const trackingIssuesQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(90).default(7),
+  reason: z.enum(TRACKING_ISSUE_REASONS).optional(),
+  site: z.string().max(40).optional(),
+  userId: z.string().max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
 });
