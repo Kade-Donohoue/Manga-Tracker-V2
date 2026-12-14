@@ -41,9 +41,11 @@ FEATURES
 • Pause any time: stop tracking from the toolbar popup with one click.
 • Works across sites: start a series on one site and continue it on another. It all lands in one list, alongside your reading stats on the Tomari website.
 • Keeps working between pages: if you move to the next chapter while a save or add is still running, Tomari picks it up on the new page and tells you when it's done.
+• Never loses a chapter: if Tomari can't reach your account (offline, or signed out), it keeps the chapter you finished and saves it as soon as it can. A chapter newer than your list asks for the series to be checked for new chapters, then saves.
 
 SUPPORTED SITES
 • Asura Scans
+• Atsumaru
 • Comix
 • MangaDex
 • MangaDot
@@ -51,7 +53,7 @@ SUPPORTED SITES
 • MangaNato
 
 PRIVACY
-Tomari asks for as little as it can. It only runs on the supported manga sites and the Tomari website, and its only browser permission is storage, for your settings. It doesn't read your browsing history or touch any other site. The only reading data it sends to your Tomari account is the series you add and the chapters you finish.
+Tomari asks for as little as it can. It only runs on the supported manga sites and the Tomari website, and its only browser permissions are storage, for your settings and saves waiting to be sent, and alarms, a timer to retry those saves. It doesn't read your browsing history or touch any other site. The only reading data it sends to your Tomari account is the series you add and the chapters you finish.
 
 OPEN SOURCE AND SELF-HOSTABLE
 Tomari Manga Tracker is open source. Questions, bug reports or a site you'd like supported? Join the Discord: https://discord.gg/WzuRuHzMGq
@@ -66,6 +68,7 @@ Tomari Manga Tracker is open source. Questions, bug reports or a site you'd like
 ### Permission justifications
 
 - **storage**: Saves the user's settings (paused, progress update mode, status badge on/off) and keeps in-progress saves running when the user moves to the next chapter.
+- **alarms**: Retries a progress save that couldn't reach the Tomari server (offline, server down), about once a minute until it goes through. No other scheduled work.
 - **Host permission, manga.kdonohoue.com**: The Tomari Manga Tracker API, where the user's reading list and progress are stored. Also lets the Tomari website detect that the extension is installed.
 - **Content scripts on supported manga sites**: Reads the series and chapter on the page and detects when the user reaches the end of the chapter. Runs only on the listed sites.
 

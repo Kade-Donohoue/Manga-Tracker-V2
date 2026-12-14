@@ -132,6 +132,8 @@ export type SiteSettings = {
   jobTimeoutMs: number;
   /** Comix only: random gap between chapter-list page requests, shared by all its jobs */
   chapterListGapMs?: { min: number; max: number };
+  /** Comix only: read the chapter list from the site's API (falls back to paging the list); false skips it */
+  chapterListApi?: boolean;
 };
 
 const SITE_BASE: SiteSettings = { enabled: true, concurrency: 1, rateLimit: null, jobTimeoutMs: 5 * 60_000 };
@@ -139,9 +141,10 @@ const SITE_BASE: SiteSettings = { enabled: true, concurrency: 1, rateLimit: null
 /** Where a site differs from SITE_BASE. A site missing here and in config.jsonc gets SITE_BASE. */
 const SITE_DEFAULTS: Record<string, Partial<SiteSettings>> = {
   asura: { rateLimit: { maxJobs: 1, perMs: 2000 } },
+  atsumaru: {},
   // Comix blocks chapter-list paging that is too fast or evenly spaced
   // Its full chapter-list walk (weekly cover check) pages slowly on purpose
-  comix: { chapterListGapMs: { min: 2500, max: 5000 }, jobTimeoutMs: 20 * 60_000 },
+  comix: { chapterListGapMs: { min: 2500, max: 5000 }, chapterListApi: true, jobTimeoutMs: 20 * 60_000 },
   mangadex: {},
   mangadotnet: {},
   mangafire: { rateLimit: { maxJobs: 2, perMs: 2000 } },

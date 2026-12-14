@@ -9,6 +9,7 @@ import { settings } from '../settings';
 import { connection } from '../redis';
 import { comixSite } from './comix';
 import { mangaDotNetSite } from './mangadotnet';
+import { atsumaruSite } from './atsumaru';
 import { createLogger } from '../logger';
 import { USER_SCRAPE_BACKOFF } from '../jobs';
 import { onShutdown } from '../lifecycle';
@@ -22,6 +23,7 @@ const allSites: SiteQueue[] = [
   mangafireSite,
   comixSite,
   mangaDotNetSite,
+  atsumaruSite,
 ];
 
 export const sites = allSites.filter((s) => s.enabled);

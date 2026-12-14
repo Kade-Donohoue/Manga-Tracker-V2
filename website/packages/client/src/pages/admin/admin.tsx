@@ -17,6 +17,7 @@ import MangaCorrection from './MangaCorrection';
 import UserRequests from './UserRequests';
 import DataHealth from './DataHealth';
 import AutoUpdates from './AutoUpdates';
+import TrackingIssues from './TrackingIssues';
 
 export default function AdminTools() {
   const navigate = useNavigate();
@@ -206,6 +207,9 @@ export default function AdminTools() {
               setCorrectionTarget((prev) => ({ mangaId, n: (prev?.n ?? 0) + 1 }))
             }
           />
+
+          {/* Extension tracking failures */}
+          <TrackingIssues />
 
           {/* Reports / Placeholder */}
           <Card>

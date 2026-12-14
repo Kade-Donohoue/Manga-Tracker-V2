@@ -26,6 +26,8 @@ export interface SiteAdapter {
   /**
    * Optional: locate the current chapter in the stored slug list when an exact
    * `getChapterId()` match can fail (e.g. the server kept a different upload of the same chapter).
+   * Work from `chapterId`, not the page: it's called after network round trips, and a reader that
+   * changes chapters client-side may already be showing the next chapter by then.
    */
   findChapterIndex?(slugList: string[], chapterId: string): number | Promise<number>;
   /**

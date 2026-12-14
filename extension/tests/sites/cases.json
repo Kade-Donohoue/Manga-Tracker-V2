@@ -1,5 +1,5 @@
 {
-  "//": "Chapter URLs to check. They go stale as sites change; replace any that 404. server.module is the kumo/dist/sites file used with --server. tracker \"page-counter\" = the tracker watches a page counter (not an end-of-chapter element), so its position is not checked.",
+  "//": "Chapter URLs to check. They go stale as sites change; replace any that 404. server.module is the kumo/dist/sites file used with --server. tracker \"page-counter\" = the tracker watches a page counter (not an end-of-chapter element), so its position is not checked. Atsumaru cases pick the reading mode through the reader settings in \"localStorage\" (Solo Leveling is a manhwa and always opens as a long strip; Chainsaw Man follows the setting).",
   "cases": [
     {
       "name": "mangadex",
@@ -39,7 +39,7 @@
     {
       "name": "comix",
       "site": "comix",
-      "url": "https://comix.to/title/xzwr-revolutionary-princess-eve/11736964-chapter-132",
+      "url": "https://comix.li/title/xzwr-revolutionary-princess-eve/11736964-chapter-132",
       "server": {
         "module": "comix.js"
       }
@@ -47,7 +47,7 @@
     {
       "name": "comix-alt-upload",
       "site": "comix",
-      "url": "https://comix.to/title/55kym-why-the-villainess-wields-the-sword/11735287-chapter-85",
+      "url": "https://comix.li/title/55kym-why-the-villainess-wields-the-sword/11735287-chapter-85",
       "server": {
         "module": "comix.js"
       }
@@ -55,7 +55,7 @@
     {
       "name": "comix-marriage-scam",
       "site": "comix",
-      "url": "https://comix.to/title/50l0g-this-emperor-is-running-a-marriage-scam/11720634-chapter-48",
+      "url": "https://comix.li/title/50l0g-this-emperor-is-running-a-marriage-scam/11720634-chapter-48",
       "server": {
         "module": "comix.js"
       }
@@ -74,6 +74,105 @@
       "url": "https://mangadot.net/chapter/1605262?source=user",
       "server": {
         "module": "mangadotnet.js"
+      }
+    },
+    {
+      "name": "atsumaru",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/oZOG5/1MV1Tc",
+      "server": {
+        "module": "atsumaru.js"
+      },
+      "localStorage": {
+        "settings": {
+          "book.direction": "ttb"
+        }
+      }
+    },
+    {
+      "name": "atsumaru-other-group",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/oZOG5/NZ1OWZ",
+      "server": {
+        "module": "atsumaru.js"
+      },
+      "localStorage": {
+        "settings": {
+          "book.direction": "ttb"
+        }
+      }
+    },
+    {
+      "name": "atsumaru-continuous",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/oZOG5/C7KP4c",
+      "localStorage": {
+        "settings": {
+          "book.direction": "ttb",
+          "strip.infiniteScroll": true
+        }
+      },
+      "tracker": "progress",
+      "//": "No server check: the run's warm-up scroll carries the continuous reader from chapter 0 into chapter 1. The other atsumaru cases check the server side."
+    },
+    {
+      "name": "atsumaru-manga-strip",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/VRSVH/DNceXvqc",
+      "localStorage": {
+        "settings": {
+          "book.direction": "ttb"
+        }
+      },
+      "server": {
+        "module": "atsumaru.js"
+      },
+      "tracker": "progress"
+    },
+    {
+      "name": "atsumaru-paged",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/VRSVH/DNceXvqc",
+      "localStorage": {
+        "settings": {
+          "book.direction": "ltr"
+        }
+      },
+      "tracker": "progress",
+      "readKey": "ArrowRight",
+      "server": {
+        "module": "atsumaru.js"
+      }
+    },
+    {
+      "name": "atsumaru-paged-rtl",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/VRSVH/DNceXvqc",
+      "localStorage": {
+        "settings": {
+          "book.direction": "rtl"
+        }
+      },
+      "tracker": "progress",
+      "readKey": "ArrowLeft",
+      "server": {
+        "module": "atsumaru.js"
+      }
+    },
+    {
+      "name": "atsumaru-double",
+      "site": "atsumaru",
+      "url": "https://atsu.moe/read/VRSVH/DNceXvqc",
+      "localStorage": {
+        "settings": {
+          "book.direction": "ltr",
+          "book.doublePages": true
+        }
+      },
+      "tracker": "progress",
+      "readKey": "ArrowRight",
+      "server": {
+        "module": "atsumaru.js"
       }
     }
   ]

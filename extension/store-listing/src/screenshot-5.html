@@ -5,8 +5,8 @@
   :root { --w: 1280px; --h: 800px; }
   .left { position: absolute; left: 80px; top: 0; bottom: 0; width: 500px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
   .left .headline { font-size: 60px; }
-  .sites { position: absolute; right: 80px; top: 150px; width: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .site { height: 92px; padding: 0 24px; border-radius: 16px; background: rgba(15,23,42,.8); border: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
+  .sites { position: absolute; right: 80px; top: 100px; width: 560px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .site { height: 76px; padding: 0 24px; border-radius: 16px; background: rgba(15,23,42,.8); border: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
   .site .mono { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 800 18px 'Bricolage Grotesque', sans-serif; background: rgba(59,130,246,.15); color: var(--blue-2); }
   .site b { font-size: 19px; font-weight: 600; display: block; }
   .site small { color: var(--muted); font-size: 13.5px; }
@@ -18,12 +18,13 @@
 <body><div class="stage">
   <div class="left">
     <div class="eyebrow">Works where you read</div>
-    <h1 class="headline">Six sites.<br><span class="accent">One reading list.</span></h1>
+    <h1 class="headline">Seven sites.<br><span class="accent">One reading list.</span></h1>
     <p class="lede">Start a series on one site and pick it up on another. Everything lands in the same Tomari list, along with your reading stats.</p>
   </div>
   <div class="sites">
     <div class="site"><span class="mono">A</span><div><b>Asura Scans</b><small>asurascans.com</small></div></div>
-    <div class="site"><span class="mono">C</span><div><b>Comix</b><small>comix.to</small></div></div>
+    <div class="site"><span class="mono">AT</span><div><b>Atsumaru</b><small>atsu.moe</small></div></div>
+    <div class="site"><span class="mono">C</span><div><b>Comix</b><small>comix.li</small></div></div>
     <div class="site"><span class="mono">MD</span><div><b>MangaDex</b><small>mangadex.org</small></div></div>
     <div class="site"><span class="mono">M·</span><div><b>MangaDot</b><small>mangadot.net</small></div></div>
     <div class="site"><span class="mono">MF</span><div><b>MangaFire</b><small>mangafire.to</small></div></div>
@@ -31,6 +32,6 @@
   </div>
   <div class="privacy">
     <h3>🔒 Asks for as little as possible</h3>
-    <p>Tomari only runs on the sites above and your Tomari account. It uses browser storage for its settings and nothing else: no browsing history, no access to other sites.</p>
+    <p>Tomari only runs on the sites above and your Tomari account. It stores its settings in the browser, and keeps a save made offline until it can send it. No browsing history, no access to other sites.</p>
   </div>
 </div></body></html>

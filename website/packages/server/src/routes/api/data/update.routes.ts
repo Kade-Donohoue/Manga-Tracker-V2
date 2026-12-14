@@ -25,7 +25,9 @@ import {
   switchSourceSchema,
   resolveDuplicateSchema,
   userCoverSchema,
+  refreshChaptersSchema,
 } from '@/schemas/zodSchemas';
+import { startRefetch } from '@/routes/api/adminTools';
 import { switchSource } from '@/lib/sourceSwitch';
 
 const updateRouter = createRouter();
@@ -316,6 +318,55 @@ updateRouter.post('updateInteractTime', zValidator('json', updateMangaTimeSchema
 
   // No bumpSync: this runs on every detail-view close, and only changes "recent" sort order
   return c.json({ message: 'Success' });
+});
+
+/** A manga is refreshed for readers at most this often (the auto update covers the rest) */
+const REFRESH_COOLDOWN_S = 15 * 60;
+/** Refreshes one user can ask for per day */
+const REFRESH_DAILY_LIMIT = 20;
+
+/**
+ * The extension finished a chapter that isn't in the stored list yet (newer than the last
+ * auto update): re-scrape the manga now so the progress save can go through. Only for manga the
+ * user tracks, from the stored latest chapter (never a URL from the client: the manga row is
+ * shared by every reader), once per manga per cooldown, and a few times a day per user.
+ */
+updateRouter.post('refreshChapters', zValidator('json', refreshChaptersSchema), async (c) => {
+  const db = createDb(c.env);
+  const currentUser: User = c.get('user');
+  const { mangaId } = c.req.valid('json');
+
+  const tracked = await db
+    .select({ mangaId: userData.mangaId })
+    .from(userData)
+    .where(and(eq(userData.userID, currentUser.id), eq(userData.mangaId, mangaId)))
+    .get();
+  if (!tracked) return c.json({ message: 'You are not tracking that manga' }, 404);
+
+  // Someone already refreshed it recently: the chapter list is as new as it gets for now
+  const cooldownKey = `chapterRefresh:${mangaId}`;
+  const startedAt = await c.env.KV.get(cooldownKey);
+  if (startedAt) {
+    return c.json({ message: 'Refreshed recently', startedAt: Number(startedAt), started: false });
+  }
+
+  const day = new Date().toISOString().slice(0, 10);
+  const countKey = `chapterRefreshCount:${currentUser.id}:${day}`;
+  const count = Number((await c.env.KV.get(countKey)) ?? 0);
+  if (count >= REFRESH_DAILY_LIMIT) {
+    return c.json({ message: 'Too many refreshes today' }, 429);
+  }
+
+  const started = await startRefetch(c.env, db, mangaId);
+  if (!started.ok) return c.json({ message: started.message }, started.status);
+
+  const now = Date.now();
+  await Promise.all([
+    c.env.KV.put(cooldownKey, String(now), { expirationTtl: REFRESH_COOLDOWN_S }),
+    c.env.KV.put(countKey, String(count + 1), { expirationTtl: 2 * 24 * 60 * 60 }),
+  ]);
+  c.var.log.set({ mangaId, refreshJobId: started.jobId, site: started.site });
+  return c.json({ message: 'Started', startedAt: now, started: true });
 });
 
 export default updateRouter;

@@ -93,7 +93,7 @@ extension/
 ├── src/
 │   ├── auth/             # Better Auth client
 │   ├── background.ts     # Plasmo background entrypoint
-│   ├── background/       # Background message handling
+│   ├── background/       # Background message handling, sending saves (and retrying them)
 │   ├── contents/         # Plasmo content-script entrypoints (manga sites, and the website itself)
 │   ├── content/          # Content-script implementation
 │   ├── core/             # Shared tracking logic
@@ -106,7 +106,7 @@ extension/
 └── tsconfig.json         # TypeScript configuration
 ```
 
-Plasmo generates the browser manifest from `package.json` and the entrypoint configuration. The legacy files in `public/` are not the files loaded by the current Plasmo build.
+Plasmo generates the browser manifest from `package.json` and the entrypoint configuration. `public/` only holds larger icons for the store listing.
 
 ## Available Scripts
 
@@ -121,12 +121,16 @@ Plasmo generates the browser manifest from `package.json` and the entrypoint con
 | `pnpm package:source` | Zip the source for Mozilla's review: what git tracks, nothing ignored (see [BUILDING.md](BUILDING.md)) |
 | `pnpm release:chrome` | Build, upload to the Chrome Web Store and submit for review; `--status` shows what's live / in review |
 | `pnpm release:firefox` | Build, have Mozilla sign, and publish the self-hosted Firefox add-on (see below) |
+| `pnpm release` | Guided release of both, asking before each step; `--finish` after Chrome's review (see [RELEASING.md](RELEASING.md)) |
+| `pnpm release:all` | Lint Firefox, check Chrome, release Firefox, submit Chrome, no questions |
+| `pnpm lint:firefox` | Build Firefox and run Mozilla's linter (what an upload is checked against) |
 | `pnpm test:sites` | Live check of every site adapter in a real browser (`tests/sites/cases.json`) |
 | `pnpm test:sites:server` | Same, also comparing with [Kumo](../kumo/README.md)'s scrapers (needs `pnpm build` in `kumo/` and Redis) |
 
 ## Supported Sites
 
 - Asura Scans
+- Atsumaru (atsu.moe)
 - Comix
 - MangaDex
 - MangaDot (mangadot.net)
@@ -139,9 +143,11 @@ Adapters live in `src/sites/`; `pnpm test:sites` checks them against live pages.
 
 If the extension does not load, confirm that the selected directory contains `manifest.json`. For development, ensure `pnpm dev` is still running and use the reload button in the browser's extension page after rebuilding.
 
-The extension only declares `storage`, the configured Manga Tracker backend, and content-script access for the supported manga sites. It does not request access to other installed applications or device services.
+The extension only declares `storage`, `alarms` (a timer to retry saves that couldn't reach the server), the configured Manga Tracker backend, and content-script access for the supported manga sites. It does not request access to other installed applications or device services.
 
 If API requests fail, verify `PLASMO_PUBLIC_BACKEND_URL`, backend CORS/trusted-origin settings, and that the account is signed in. The popup displays a sign-in action when no Better Auth session is available.
+
+The popup's **Recent problems** lists chapters that didn't save and why, and **Copy debug info** copies the page, the extension's pending saves and those problems as JSON for a bug report. A finished chapter is never dropped because the server can't be reached: it waits (the badge says "Not synced yet") and is retried about once a minute, and when the browser comes back online.
 
 ## Publishing
 

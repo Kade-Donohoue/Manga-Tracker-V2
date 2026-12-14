@@ -1,3 +1,5 @@
+import type { TrackingIssue } from './trackingIssues';
+
 export type Message =
   | {
       type: 'GET_SESSION';
@@ -6,21 +8,22 @@ export type Message =
       type: 'OPEN_SIGN_IN';
     }
   | {
-      type: 'CHAPTER_REACHED';
-      payload: {
-        url: string;
-        timeSpent: number;
-        mangaData: {
-          mangaId: string;
-          currentIndex: number;
-          currentChap: string;
-          slugList: string[];
-          chapterTextList?: string[];
-        };
-        newIndex: number;
-        /** Pending op to record the outcome on (see shared/pendingOps) */
-        opId?: string;
-      };
+      /**
+       * A progress save is ready to send (its pending op is in the saving phase). The background
+       * sends it, and any older ones still waiting, and records the outcome on the op.
+       */
+      type: 'SAVE_PENDING';
+      payload: { opId: string };
+    }
+  | {
+      /** A tracked manga was read without changing the saved chapter: bump "last interacted" */
+      type: 'TOUCH_MANGA';
+      payload: { mangaId: string };
+    }
+  | {
+      /** A finished chapter isn't in the stored list: ask the server to re-scrape the manga */
+      type: 'REFRESH_CHAPTERS';
+      payload: { mangaId: string };
     }
   | {
       type: 'CHECK_TRACKING';
@@ -67,4 +70,9 @@ export type Message =
         batchId: string;
         fetchIds: string[];
       };
+    }
+  | {
+      /** A chapter that didn't save, or tracking that couldn't start (see shared/trackingIssues) */
+      type: 'REPORT_TRACKING_ISSUE';
+      payload: Omit<TrackingIssue, 'at' | 'version'>;
     };
