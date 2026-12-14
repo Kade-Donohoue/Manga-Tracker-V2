@@ -73,12 +73,13 @@ The store extension's ID must be in the server's `TRUSTED_ORIGINS`
 
 **Guided:** `pnpm release` walks through the steps below, asking before each one (y = do it,
 s = skip, q = stop). It suggests the version bump, lints the Firefox build, offers to commit,
-checks Chrome can take the version *before* Firefox ships, then releases Firefox and submits
-Chrome. Once Chrome's review passes, `pnpm release --finish` does step 5 (sets
+checks Chrome can take the version, then asks whether to submit Chrome and release Firefox
+(both up front, so you can walk away). Chrome is submitted first, since its review takes hours
+either way; Firefox then waits for Mozilla's signing (~5 min) and publishes. Once Chrome's review passes, `pnpm release --finish` does step 5 (sets
 `EXTENSION_CHROME_VERSION` and deploys the server), again asking first. Nothing is pushed.
 
 **All at once:** `pnpm release:all` (no questions) lints Firefox, checks Chrome, then runs
-`release:firefox` and `release:chrome`, stopping at the first failure. Bump and commit first;
+`release:chrome` and `release:firefox`, stopping at the first failure. Bump and commit first;
 step 5 is still by hand (or `pnpm release --finish`).
 
 `pnpm lint:firefox` on its own builds Firefox and runs Mozilla's linter (errors fail; known

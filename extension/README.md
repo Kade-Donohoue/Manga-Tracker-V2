@@ -122,7 +122,7 @@ Plasmo generates the browser manifest from `package.json` and the entrypoint con
 | `pnpm release:chrome` | Build, upload to the Chrome Web Store and submit for review; `--status` shows what's live / in review |
 | `pnpm release:firefox` | Build, have Mozilla sign, and publish the self-hosted Firefox add-on (see below) |
 | `pnpm release` | Guided release of both, asking before each step; `--finish` after Chrome's review (see [RELEASING.md](RELEASING.md)) |
-| `pnpm release:all` | Lint Firefox, check Chrome, release Firefox, submit Chrome, no questions |
+| `pnpm release:all` | Lint Firefox, check Chrome, submit Chrome, release Firefox, no questions |
 | `pnpm lint:firefox` | Build Firefox and run Mozilla's linter (what an upload is checked against) |
 | `pnpm test:sites` | Live check of every site adapter in a real browser (`tests/sites/cases.json`) |
 | `pnpm test:sites:server` | Same, also comparing with [Kumo](../kumo/README.md)'s scrapers (needs `pnpm build` in `kumo/` and Redis) |
