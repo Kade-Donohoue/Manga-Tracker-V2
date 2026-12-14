@@ -4,6 +4,29 @@ What changed for users in each version is in the app's changelog
 ([website/packages/client/src/changelog.json](website/packages/client/src/changelog.json)). This
 file covers what changes for self-hosting.
 
+## Change Log 4.9.0
+**Upgrade steps**
+1. Apply database migrations: `pnpm db:migrate:prod` (adds `0018_tracking_issues`,
+   `0019_interact_time_ms`).
+2. Update Kumo first, then deploy the website.
+3. Release extension 1.3.0 (`cd extension && pnpm release`), then `pnpm release --finish` once
+   Chrome's review passes. 1.3.0 adds the `alarms` permission.
+
+**Changes**
+ - Atsumaru support in Kumo, the extension, the website and the board. Kumo config gains
+   `sites.atsumaru`.
+ - Comix: Kumo reads chapter lists from the site's API (`sites.comix.chapterListApi`, on by
+   default), falling back to paging the list if that fails, and tries mirror domains.
+ - Extension saves are queued and retried when the server is down or the user is signed out, and
+   survive the tab closing or changing chapter mid-save.
+ - New `POST /api/data/update/refreshChapters`: the extension asks Kumo to re-check a manga's
+   chapters when it finds a chapter newer than the list (15 minute cooldown per manga, 20 a day per
+   user).
+ - Tracking problems the extension hits are logged, shown in its popup and in a new admin page.
+ - `interactTime` is stored in milliseconds, and the extension updates it.
+ - Extension release scripts: `pnpm release` (guided), `pnpm release:all` and `pnpm lint:firefox`.
+   The Firefox manifest declares its data collection, clearing Mozilla's upload warning.
+
 ## Change Log 4.8.0
 **Upgrade steps**
 1. Apply database migrations: `pnpm db:migrate:prod` (adds `0015_reading_times`,

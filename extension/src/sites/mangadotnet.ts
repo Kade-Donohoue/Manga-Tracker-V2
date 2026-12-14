@@ -72,7 +72,9 @@ export const mangadotnetAdapter: SiteAdapter = {
     const exact = slugList.indexOf(chapterId);
     if (exact !== -1) return exact;
 
-    const info = await getChapterInfo(chapterNumericId(), isUserUpload());
+    // From chapterId ("{id}" or "{id}?source=user"), not the page, which may have moved on
+    const [id, query = ''] = chapterId.split('?');
+    const info = await getChapterInfo(id, new URLSearchParams(query).get('source') === 'user');
     if (!info || Number.isNaN(info.chapterNumber)) return -1;
 
     try {

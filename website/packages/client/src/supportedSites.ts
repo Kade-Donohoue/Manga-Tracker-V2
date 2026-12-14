@@ -51,7 +51,7 @@ export const supportedSites: SupportedSite[] = [
   },
   {
     name: 'Comix',
-    url: 'https://comix.to/home',
+    url: 'https://comix.li/home',
     hosts: ['comix'],
     mark: 'CX',
     color: '#0284c7',
@@ -64,6 +64,13 @@ export const supportedSites: SupportedSite[] = [
     mark: 'DOT',
     color: '#a16207',
     icon: 'site-icons/mangadot.png',
+  },
+  {
+    name: 'Atsumaru',
+    url: 'https://atsu.moe/',
+    hosts: ['atsu.moe'],
+    mark: 'AT',
+    color: '#64748b',
   },
   // { name: 'MangaPark', url: 'https://mangapark.org/', hosts: ['mangapark'], mark: 'MP', color: '#475569' },
   // { name: 'Bato', url: 'https://bato.to/', hosts: ['bato'], mark: 'BT', color: '#475569' },

@@ -1,5 +1,12 @@
 [
   {
+    "version": "v4.9.0",
+    "date": "2026-13-12",
+    "features": ["Atsumaru is now supported.", "Extension: if a chapter isn't in the manga's chapter list yet, the extension asks for the list to be checked again and saves your chapter once it shows up.", "Extension: \"Copy debug info\" in the popup, to paste into a bug report."],
+    "fixes": ["Extension: moving to the next chapter while one was still saving no longer saves the wrong chapter.", "Extension: re-reading a chapter moves the manga to the top of your recently read list."],
+    "improvements": ["Extension: chapters finished while offline or with the site down are saved once it's reachable again, instead of being lost.", "Extension: shows when it couldn't check whether you track a manga, instead of offering to add it again.", "Comix: chapter lists load much faster."]
+  },
+  {
     "version": "v4.8.0",
     "date": "2026-09-12",
     "features": ["The same manga on different sites is now linked together, so you can switch which site you read it on and keep your progress.", "A manga's details list every site it's on, with your chapter and the latest chapter on each.", "Cards show which site you read on, and hovering shows the other sites, marking any that are further ahead.", "Pick your cover from any site the manga is on, not just the one you read on.", "Adding a manga you already read on another site asks whether to stay, move to the new site, or report that they aren't the same series.", "Friends' progress shows even when they read on a different site.", "Reading stats: time spent reading, reading streaks and an activity history. Friends can see each other's streaks.", "Requests can ask for two sites to be linked, or for a wrong link to be undone."],

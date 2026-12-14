@@ -352,6 +352,40 @@ export const userRequests = sqliteTable(
   (table) => [primaryKey({ columns: [table.userID, table.requestID] })]
 );
 
+/**
+ * Reports from the browser extension of chapters that didn't save, or tracking that couldn't
+ * start (reason list: TRACKING_ISSUE_REASONS in schemas/zodSchemas.ts). Shown on the admin page;
+ * the daily cron deletes them after TRACKING_ISSUE_RETENTION_DAYS.
+ */
+export const trackingIssues = sqliteTable(
+  'trackingIssues',
+  {
+    id: text('id').primaryKey(),
+    userID: text('userID')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    /** Extension adapter site name (mangafire, mangaDotNet, ...) */
+    site: text('site').notNull(),
+    /** mangaData.sourceId when known; not a foreign key, as it may not be in the database */
+    sourceId: text('sourceId'),
+    chapterId: text('chapterId'),
+    chapterNumber: real('chapterNumber'),
+    url: text('url'),
+    /** JSON object of reason-specific context (list sizes, indexes, error text) */
+    details: text('details'),
+    extensionVersion: text('extensionVersion'),
+    /** When it happened in the extension (ms) */
+    occurredAt: integer('occurredAt').notNull(),
+    /** When the server received it (ms) */
+    receivedAt: integer('receivedAt').notNull(),
+  },
+  (table) => [
+    index('trackingIssues_receivedAt').on(table.receivedAt),
+    index('trackingIssues_user_receivedAt').on(table.userID, table.receivedAt),
+  ]
+);
+
 export const apikey = sqliteTable('apikey', {
   id: text('id').primaryKey(),
   configId: text('config_id').notNull().default('default'),

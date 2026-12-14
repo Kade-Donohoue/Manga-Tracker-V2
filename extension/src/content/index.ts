@@ -5,19 +5,25 @@ import { waitForAddOutcome, type AddOutcome } from './addTracking';
 import {
   OP_MAX_AGE_MS,
   RESULT_FRESH_MS,
+  getBeat,
   getOp,
+  isExpired,
   isFinal,
   isOpKey,
   listOps,
   newOpId,
+  putBeat,
   putOp,
+  removeBeat,
   removeOp,
+  retryDelay,
   updateOp,
   type DuplicateOf,
   type PendingOp,
 } from '../shared/pendingOps';
 import type { Message } from '../shared/messaging';
 import type { SiteAdapter } from '../core/types';
+import { onUrlChange } from '../core/urlChange';
 
 logger.info('Content script loaded', location.href);
 
@@ -106,7 +112,16 @@ async function showLoginWarningIfNeeded() {
   }
 }
 
-type TrackingIndicatorState = 'checking' | 'watching' | 'tracking' | 'read' | 'adding' | 'saving';
+type TrackingIndicatorState =
+  | 'checking'
+  | 'watching'
+  | 'tracking'
+  | 'read'
+  | 'adding'
+  | 'saving'
+  | 'refreshing'
+  | 'queued'
+  | 'unknown';
 
 const INDICATOR_LABELS: Record<TrackingIndicatorState, string> = {
   checking: 'Checking if tracking…',
@@ -115,10 +130,13 @@ const INDICATOR_LABELS: Record<TrackingIndicatorState, string> = {
   read: 'Marked read',
   adding: 'Adding to your list…',
   saving: 'Saving progress…',
+  refreshing: 'Looking for new chapters…',
+  queued: 'Not synced yet · will retry',
+  unknown: "Couldn't check tracking",
 };
 
 // States with a request in flight show a spinner instead of the dot
-const BUSY_INDICATOR_STATES: TrackingIndicatorState[] = ['adding', 'saving'];
+const BUSY_INDICATOR_STATES: TrackingIndicatorState[] = ['adding', 'saving', 'refreshing'];
 
 let trackingIndicatorHost: HTMLDivElement | null = null;
 let trackingIndicatorPill: HTMLDivElement | null = null;
@@ -134,13 +152,22 @@ let pageSourceId: string | null = null;
 let pageAdapter: SiteAdapter | null = null;
 const workingOps = new Map<string, PendingOp>();
 
+/** Most important first: an add, a save being sent, a re-scrape, then a save waiting to retry */
+const BUSY_PRIORITY: TrackingIndicatorState[] = ['adding', 'saving', 'refreshing', 'queued'];
+
 function busyIndicatorState(): TrackingIndicatorState | null {
   if (!pageSourceId) return null;
   let busy: TrackingIndicatorState | null = null;
+  const consider = (state: TrackingIndicatorState) => {
+    if (!busy || BUSY_PRIORITY.indexOf(state) < BUSY_PRIORITY.indexOf(busy)) busy = state;
+  };
   for (const op of workingOps.values()) {
     if (op.sourceId !== pageSourceId) continue;
-    if (op.kind === 'add') return 'adding';
-    busy = 'saving';
+    if (op.kind === 'add') consider('adding');
+    else if (op.retryAt) consider('queued');
+    else if (op.phase === 'refreshing') consider('refreshing');
+    else if (op.phase === 'saving') consider('saving');
+    // resolving: the base state ("checking") says it
   }
   return busy;
 }
@@ -173,8 +200,8 @@ function renderTrackingIndicator(state: TrackingIndicatorState) {
       .pill.collapsed { padding:7px; }
       .pill.collapsed .label { display:none; }
       .dot { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; width:7px; height:7px; border-radius:50%; background:#60a5fa; box-shadow:0 0 0 3px rgba(96,165,250,.16); font-size:7px; line-height:1; color:#eff6ff; }
-      .checking { color:#fef3c7; }
-      .checking .dot { background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.18); }
+      .checking, .queued, .unknown { color:#fef3c7; }
+      .checking .dot, .queued .dot, .unknown .dot { background:#f59e0b; box-shadow:0 0 0 3px rgba(245,158,11,.18); }
       .tracking { color:#dcfce7; }
       .tracking .dot { background:#4ade80; box-shadow:0 0 0 3px rgba(74,222,128,.16); }
       .read { color:#dcfce7; }
@@ -238,6 +265,18 @@ function resetPageIndicator() {
   pageAdapter = null;
 }
 
+// Reported once per page per chapter and reason (a tracker may complete more than once)
+const reportedIssues = new Set<string>();
+
+/** Record why a chapter didn't save (popup "Recent problems", website admin page). */
+function reportTrackingIssue(issue: Extract<Message, { type: 'REPORT_TRACKING_ISSUE' }>['payload']) {
+  const key = `${issue.reason}|${issue.site}|${issue.sourceId ?? ''}|${issue.chapterId ?? ''}`;
+  if (reportedIssues.has(key)) return;
+  reportedIssues.add(key);
+  logger.warn('Tracking issue', issue);
+  void sendMessageToBackground({ type: 'REPORT_TRACKING_ISSUE', payload: issue }).catch(() => {});
+}
+
 function sendMessageToBackground<T extends Message>(message: T): Promise<any> {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(message, (response) => {
@@ -260,6 +299,11 @@ async function isTrackingManga(
     chapterTextList?: string[];
   };
   linked: LinkedManga | null;
+  /**
+   * Set when there's no answer (server unreachable or erroring, or no reply from the
+   * background): isTracking is then unknown, not false
+   */
+  error?: string;
 }> {
   const response = await sendMessageToBackground({
     type: 'CHECK_TRACKING',
@@ -267,9 +311,10 @@ async function isTrackingManga(
   });
 
   return {
-    isTracking: response?.isTracking,
+    isTracking: response?.isTracking === true,
     mangaData: response?.mangaData,
     linked: response?.linked ?? null,
+    error: response === undefined ? 'no reply from the background' : response?.error,
   };
 }
 
@@ -285,6 +330,7 @@ type LinkedManga = {
 const SOURCE_NAMES: Record<string, string> = {
   mangadex: 'MangaDex',
   asura: 'Asura Scans',
+  atsumaru: 'Atsumaru',
   comix: 'Comix',
   mangaDotNet: 'MangaDot',
   mangafire: 'MangaFire',
@@ -353,19 +399,21 @@ function switchPromptText(linked: LinkedManga | null): PromptText | undefined {
  * by chapter number (a different group's upload of the same chapter has a different id).
  */
 async function locateChapter(
-  adapter: SiteAdapter,
+  /** Only when the page is on the chapter's site (its lookup may call the site's own API) */
+  adapter: SiteAdapter | null,
   mangaData: { slugList: string[]; chapterTextList?: string[] },
-  chapterId: string
+  chapterId: string,
+  /** The finished chapter's number, read when it completed (the page may have moved on since) */
+  number: number | null
 ): Promise<number> {
   const exact = mangaData.slugList.indexOf(chapterId);
   if (exact !== -1) return exact;
 
-  if (adapter.findChapterIndex) {
+  if (adapter?.findChapterIndex) {
     const found = await adapter.findChapterIndex(mangaData.slugList, chapterId);
     if (found !== -1) return found;
   }
 
-  const number = adapter.getChapterNumber?.();
   const numbers = mangaData.chapterTextList;
   if (number == null || !Number.isFinite(number) || numbers?.length !== mangaData.slugList.length)
     return -1;
@@ -471,6 +519,12 @@ async function reportOp(op: PendingOp) {
       showNotification(`Progress saved for "${name}"`, 'success');
       if (here) updateTrackingIndicator('tracking');
     }
+  } else if (op.status === 'skipped') {
+    // Not saved on purpose; the op says why, if there's anything to say
+    if (op.message) showNotification(op.message, 'info', 6000);
+    const onChapter = here && op.chapterId === pageAdapter?.getChapterId();
+    // Re-read the saved chapter: it's read. Otherwise the manga is tracked, nothing more.
+    if (here) updateTrackingIndicator(onChapter && !op.message ? 'read' : 'tracking');
   } else {
     showNotification(
       `Couldn't save progress for "${name}": ${op.error || 'unknown error'}`,
@@ -482,9 +536,26 @@ async function reportOp(op: PendingOp) {
   refreshTrackingIndicator();
 }
 
+// Saves this page has said are waiting to retry (said once; the indicator keeps showing it)
+const announcedWaits = new Set<string>();
+
+function announceWait(op: PendingOp) {
+  // Only where that manga is open (every tab of a supported site sees the change)
+  if (announcedWaits.has(op.id) || op.attempts !== 1 || op.sourceId !== pageSourceId) return;
+  announcedWaits.add(op.id);
+  showNotification(
+    op.waitReason === 'signed-out'
+      ? `Sign in to Tomari to save your progress on "${op.title || op.sourceId}". It's kept until you do.`
+      : `Couldn't reach the tracking server. Your progress on "${op.title || op.sourceId}" will save once it's back.`,
+    'info',
+    6000
+  );
+}
+
 function handleOpChange(id: string, op: PendingOp | null) {
   noteOp(op, id);
   if (!op) return;
+  if (op.kind === 'save' && !isFinal(op) && op.retryAt) announceWait(op);
   if (isFinal(op)) {
     if (!op.shown) void reportOp(op);
   } else if (op.kind === 'add') {
@@ -505,7 +576,7 @@ async function syncPendingOps() {
       else if (age >= RESULT_FRESH_MS) void removeOp(op.id);
       continue;
     }
-    if (now - op.startedAt > OP_MAX_AGE_MS[op.kind]) {
+    if (isExpired(op, now)) {
       workingOps.delete(op.id);
       void removeOp(op.id);
       continue;
@@ -516,6 +587,7 @@ async function syncPendingOps() {
     if (op.kind === 'add') void pollAddOp(op);
   }
   refreshTrackingIndicator();
+  void resumeSaves();
 }
 
 function hasWorkingAdd(sourceId: string) {
@@ -569,41 +641,256 @@ async function startAdd(
 }
 
 /** Saves progress; the background records the outcome on the pending op. */
-async function startSave(
-  sourceId: string,
-  siteName: string,
-  title: string,
-  chapterId: string,
-  url: string,
-  timeSpent: number,
-  mangaData: {
-    mangaId: string;
-    currentIndex: number;
-    currentChap: string;
-    slugList: string[];
-    chapterTextList?: string[];
-  },
-  newIndex: number
-) {
-  const op: PendingOp = {
-    id: newOpId('save'),
-    kind: 'save',
-    sourceId,
-    siteName,
-    title,
-    chapterId,
-    startedAt: Date.now(),
-    status: 'working',
-  };
-  await putOp(op);
-  noteOp(op);
+// ---- Progress saves ---------------------------------------------------------------------------
+// A save is stored as a pending op the moment the chapter is finished, with everything about the
+// chapter read then. This page looks it up (resolving), maybe waits for a re-scrape (refreshing),
+// then hands it to the background (saving), which sends it and retries while it can't. If this
+// page goes away first (a full page load to the next chapter), another page picks it up: the op's
+// owner stops updating its heartbeat, and a page that sees that takes over.
 
-  const response = await sendMessageToBackground({
-    type: 'CHAPTER_REACHED',
-    payload: { url, timeSpent, mangaData, newIndex, opId: op.id },
-  });
-  if (response === undefined) {
-    await finishOp(op.id, { status: 'failed', error: "couldn't reach the extension's background" });
+const PAGE_ID = Math.random().toString(36).slice(2, 10);
+const HEARTBEAT_MS = 2000;
+/** An owner that hasn't updated its heartbeat in this long is gone */
+const OWNER_STALE_MS = 6000;
+/** How long to wait for a re-scrape to bring the chapter in, and how often to look */
+const REFRESH_WAIT_MS = 4 * 60 * 1000;
+const REFRESH_POLL_MS = 15000;
+
+const runningSaves = new Set<string>();
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+type ResolveOutcome =
+  | { kind: 'handled' }
+  | { kind: 'untracked'; linked: LinkedManga | null }
+  | { kind: 'busy' };
+
+const isResolvable = (op: PendingOp, now = Date.now()) =>
+  op.kind === 'save' &&
+  !isFinal(op) &&
+  (op.phase === 'resolving' || op.phase === 'refreshing') &&
+  !(op.retryAt && op.retryAt > now);
+
+/** Takes over a save that no page is working on. True if this page now owns it. */
+async function claimSave(id: string): Promise<boolean> {
+  if (runningSaves.has(id)) return false;
+  const op = await getOp(id);
+  if (!op || !isResolvable(op)) return false;
+  const beat = await getBeat(id);
+  if (beat && beat.owner !== PAGE_ID && Date.now() - beat.at < OWNER_STALE_MS) return false;
+  await putBeat(id, PAGE_ID);
+  // Another tab may have claimed it at the same moment: the last write wins, and only it goes on
+  await sleep(250);
+  return (await getBeat(id))?.owner === PAGE_ID;
+}
+
+/** Still this page's to work on (another page may have taken it over after a stall) */
+const ownsSave = async (id: string) => (await getBeat(id))?.owner === PAGE_ID;
+
+/** The adapter to look a chapter up with: this page's, if it's on the chapter's site */
+function adapterFor(op: PendingOp): SiteAdapter | null {
+  const adapter = pageAdapter ?? getAdapter();
+  return adapter && adapter.getSiteName() === op.siteName ? adapter : null;
+}
+
+/** The highest chapter number in the stored list, if it has any numbers */
+function lastStoredNumber(texts: string[] | undefined): number | null {
+  let last: number | null = null;
+  for (const text of texts ?? []) {
+    const n = text === '' ? NaN : Number(text);
+    if (Number.isFinite(n) && (last === null || n > last)) last = n;
+  }
+  return last;
+}
+
+/**
+ * Looks a save's chapter up and hands it to the background, or finishes it without saving
+ * (reported through the op). The caller must own the op (claimSave, or it just created it).
+ */
+async function resolveSave(id: string): Promise<ResolveOutcome> {
+  if (runningSaves.has(id)) return { kind: 'busy' };
+  runningSaves.add(id);
+  void putBeat(id, PAGE_ID);
+  const beat = window.setInterval(() => void putBeat(id, PAGE_ID), HEARTBEAT_MS);
+  try {
+    let op = await getOp(id);
+    if (!op || isFinal(op)) return { kind: 'handled' };
+    const issueBase = {
+      site: op.siteName,
+      sourceId: op.sourceId,
+      chapterId: op.chapterId ?? null,
+      chapterNumber: op.chapterNumber ?? null,
+      url: op.url ?? null,
+      title: op.title || null,
+    };
+
+    /** No answer from the server: try again later, from whichever page is open then */
+    const wait = async (error: string) => {
+      const attempts = (op!.attempts ?? 0) + 1;
+      if (attempts === 1) {
+        reportTrackingIssue({
+          ...issueBase,
+          reason: 'server_unreachable',
+          details: { error: error.slice(0, 300), phase: op!.phase ?? null, queued: true },
+        });
+      }
+      await updateOp(id, {
+        attempts,
+        retryAt: Date.now() + retryDelay(attempts),
+        waitReason: 'offline',
+        error,
+      });
+      return { kind: 'handled' } as const;
+    };
+
+    let check = await isTrackingManga(op.sourceId, op.siteName);
+    if (check.error) return await wait(check.error);
+    if (!check.isTracking || !check.mangaData) {
+      await removeOp(id);
+      return { kind: 'untracked', linked: check.linked };
+    }
+
+    const chapterId = op.chapterId ?? '';
+    const number = op.chapterNumber ?? null;
+    let mangaData = check.mangaData;
+    let newIndex = await locateChapter(adapterFor(op), mangaData, chapterId, number);
+
+    // Newer than the stored list (or no number to tell): ask for a re-scrape, once, and wait
+    const last = lastStoredNumber(mangaData.chapterTextList);
+    const mayBeNew = number == null || last == null || number > last;
+    if (newIndex === -1 && mayBeNew) {
+      if (!op.refreshStartedAt) {
+        const refresh = await sendMessageToBackground({
+          type: 'REFRESH_CHAPTERS',
+          payload: { mangaId: mangaData.mangaId },
+        });
+        // Refreshed a while ago by someone else: the wait counts from then
+        const startedAt =
+          refresh?.ok && refresh.started ? Date.now() : refresh?.ok ? refresh.startedAt : null;
+        logger.info('Asked for new chapters', { mangaId: mangaData.mangaId, refresh });
+        if (startedAt) {
+          op = (await updateOp(id, { phase: 'refreshing', refreshStartedAt: startedAt })) ?? op;
+        }
+      }
+      while (
+        newIndex === -1 &&
+        op.refreshStartedAt &&
+        Date.now() - op.refreshStartedAt < REFRESH_WAIT_MS
+      ) {
+        await sleep(REFRESH_POLL_MS);
+        const latest = await getOp(id);
+        if (!latest || isFinal(latest) || !(await ownsSave(id))) return { kind: 'handled' };
+        check = await isTrackingManga(op.sourceId, op.siteName);
+        if (check.error) return await wait(check.error);
+        if (!check.isTracking || !check.mangaData) {
+          await removeOp(id);
+          return { kind: 'handled' };
+        }
+        mangaData = check.mangaData;
+        newIndex = await locateChapter(adapterFor(op), mangaData, chapterId, number);
+      }
+    }
+
+    if (newIndex === -1) {
+      logger.warn('Finished chapter not found in the stored list', { chapterId, number });
+      const texts = mangaData.chapterTextList ?? [];
+      reportTrackingIssue({
+        ...issueBase,
+        reason: 'chapter_not_in_list',
+        details: {
+          mangaId: mangaData.mangaId,
+          slugCount: mangaData.slugList.length,
+          textCount: texts.length,
+          // Matching by number needs the two lists in step
+          numberMatchUsable: texts.length === mangaData.slugList.length,
+          lastStoredChapter: texts.at(-1) ?? null,
+          currentIndex: mangaData.currentIndex,
+          refreshed: Boolean(op.refreshStartedAt),
+        },
+      });
+      await finishOp(id, {
+        status: 'skipped',
+        message: op.refreshStartedAt
+          ? `Progress not saved: this chapter of "${op.title}" still isn't in your list after looking for new chapters.`
+          : `Progress not saved: this chapter isn't in your list for "${op.title}" yet. It may be newer than the last sync.`,
+      });
+      return { kind: 'handled' };
+    }
+
+    // User setting: which finished chapters may replace the saved chapter
+    const mode = await getProgressUpdateMode();
+    if (!shouldUpdateProgress(mode, mangaData.currentIndex, newIndex)) {
+      logger.info('Not updating progress for this chapter', {
+        mode,
+        newIndex,
+        currentIndex: mangaData.currentIndex,
+      });
+      // Read without moving the saved chapter: still counts as interacting with the manga
+      void sendMessageToBackground({
+        type: 'TOUCH_MANGA',
+        payload: { mangaId: mangaData.mangaId },
+      });
+      // Re-finishing the saved chapter changes nothing, so there's nothing to explain
+      if (newIndex === mangaData.currentIndex) {
+        await finishOp(id, { status: 'skipped', mangaId: mangaData.mangaId });
+        return { kind: 'handled' };
+      }
+      reportTrackingIssue({
+        ...issueBase,
+        reason: 'progress_rejected',
+        details: {
+          mangaId: mangaData.mangaId,
+          mode,
+          currentIndex: mangaData.currentIndex,
+          newIndex,
+          savedChapter: mangaData.currentChap ?? null,
+          finishedChapter: mangaData.chapterTextList?.[newIndex] ?? null,
+        },
+      });
+      const saved = mangaData.currentChap ? `Ch. ${mangaData.currentChap}` : 'your saved chapter';
+      await finishOp(id, {
+        status: 'skipped',
+        mangaId: mangaData.mangaId,
+        message:
+          mode === 'next'
+            ? `Progress not updated: only the chapter right after ${saved} counts (setting in the extension popup).`
+            : `Progress not updated: this chapter is before ${saved} (setting in the extension popup).`,
+      });
+      return { kind: 'handled' };
+    }
+
+    // Ready: from here the background owns it (and retries it while it can't reach the server)
+    await updateOp(id, {
+      phase: 'saving',
+      mangaId: mangaData.mangaId,
+      newIndex,
+      currentIndex: mangaData.currentIndex,
+      attempts: 0,
+      retryAt: undefined,
+    });
+    const response = await sendMessageToBackground({ type: 'SAVE_PENDING', payload: { opId: id } });
+    // No reply: the background picks it up on its next retry pass
+    if (response === undefined) logger.warn('No reply to SAVE_PENDING; left queued', id);
+    return { kind: 'handled' };
+  } catch (error) {
+    logger.error('Resolving a save failed', error);
+    await updateOp(id, { retryAt: Date.now() + retryDelay(1) }).catch(() => {});
+    return { kind: 'handled' };
+  } finally {
+    window.clearInterval(beat);
+    // Let go, so any page (this one included) can pick it up when it's next due
+    await removeBeat(id);
+    runningSaves.delete(id);
+  }
+}
+
+/** Picks up saves whose page went away, or that are due another try. */
+async function resumeSaves() {
+  for (const op of [...workingOps.values()]) {
+    if (!isResolvable(op) || runningSaves.has(op.id)) continue;
+    if (await claimSave(op.id)) {
+      logger.info('Resuming a progress save', { id: op.id, phase: op.phase });
+      void resolveSave(op.id);
+    }
   }
 }
 
@@ -920,88 +1207,73 @@ function showNotification(message: string, kind: NotificationKind, durationMs = 
 }
 
 async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
-  const sourceId = await adapter.getSourceId();
-  const siteName = adapter.getSiteName();
+  // Read everything about the finished chapter now, before the first await. Readers that change
+  // chapters client-side (MangaFire, MangaDot, Atsumaru...) may already be on the next chapter by
+  // the time the lookups below return, and from then on the page describes that chapter instead.
   const chapterId = adapter.getChapterId();
+  const chapterNumber = adapter.getChapterNumber?.() ?? null;
+  const title = getMangaTitle(adapter);
+  const url = location.href;
+  const siteName = adapter.getSiteName();
+  const sourceIdPending = Promise.resolve(adapter.getSourceId());
 
-  if (!sourceId) {
+  const sourceId = await sourceIdPending;
+  if (!sourceId || /^unknown$/i.test(sourceId)) {
     logger.warn('Could not determine source ID');
+    reportTrackingIssue({
+      site: siteName,
+      chapterId,
+      chapterNumber,
+      url,
+      title,
+      reason: 'no_source_id',
+      sourceId: sourceId || null,
+    });
     return;
   }
 
-  const title = getMangaTitle(adapter);
-  const url = location.href;
   const currentPage = data.currentPage ?? 0;
   const totalPages = data.totalPages ?? 0;
   const timeSpent = data.timeSpent ?? 0;
 
+  // Stored before anything else is asked, so a full page load to the next chapter (or a closed
+  // tab) doesn't lose it: the next page of any supported site finishes it
+  const op: PendingOp = {
+    id: newOpId('save'),
+    kind: 'save',
+    phase: 'resolving',
+    sourceId,
+    siteName,
+    title,
+    chapterId,
+    chapterNumber,
+    url,
+    timeSpent,
+    startedAt: Date.now(),
+    status: 'working',
+  };
+  await putBeat(op.id, PAGE_ID);
+  await putOp(op);
+  noteOp(op);
+  if (indicatorBase !== 'tracking' && indicatorBase !== 'read') updateTrackingIndicator('checking');
+
+  logger.info('Chapter finished; looking it up', { sourceId, siteName, currentPage, totalPages });
+  const outcome = await resolveSave(op.id);
+  if (outcome.kind !== 'untracked') return;
+  const { linked } = outcome;
+  updateTrackingIndicator('watching');
+
+  // Still being added (maybe from the previous chapter): don't ask again
+  if (hasWorkingAdd(sourceId)) {
+    showNotification(
+      `"${title || sourceId}" is still being added to your list. Progress saves for chapters you finish after that.`,
+      'info',
+      6000
+    );
+    return;
+  }
+
   try {
-    const { isTracking, mangaData, linked } = await isTrackingManga(sourceId, siteName);
-
-    if (isTracking) {
-      updateTrackingIndicator('checking');
-      logger.info('User is tracking manga, sending chapter completion event', {
-        sourceId,
-        siteName,
-        currentPage,
-        totalPages,
-      });
-
-      const newIndex = await locateChapter(adapter, mangaData, chapterId);
-
-      if (newIndex === -1) {
-        logger.warn('Current chapter ID not found in manga data slug list', {
-          chapterId,
-          slugList: mangaData.slugList,
-        });
-        updateTrackingIndicator('watching');
-        showNotification(
-          `Progress not saved: this chapter isn't in your list for "${title}" yet. It may be newer than the last sync.`,
-          'info',
-          6000
-        );
-        return;
-      }
-
-      // User setting: which finished chapters may replace the saved chapter
-      const mode = await getProgressUpdateMode();
-      if (!shouldUpdateProgress(mode, mangaData.currentIndex, newIndex)) {
-        logger.info('Not updating progress for this chapter', {
-          mode,
-          newIndex,
-          currentIndex: mangaData.currentIndex,
-        });
-        updateTrackingIndicator('tracking');
-        // Re-finishing the saved chapter changes nothing, so there's nothing to explain
-        if (newIndex !== mangaData.currentIndex) {
-          const saved = mangaData.currentChap ? `Ch. ${mangaData.currentChap}` : 'your saved chapter';
-          showNotification(
-            mode === 'next'
-              ? `Progress not updated: only the chapter right after ${saved} counts (setting in the extension popup).`
-              : `Progress not updated: this chapter is before ${saved} (setting in the extension popup).`,
-            'info',
-            5000
-          );
-        }
-        return;
-      }
-
-      // Base state while saving; the spinner and the result come from the pending op
-      updateTrackingIndicator('tracking');
-      await startSave(sourceId, siteName, title, chapterId, url, timeSpent, mangaData, newIndex);
-      return;
-    }
-
-    // Still being added (maybe from the previous chapter): don't ask again
-    if (hasWorkingAdd(sourceId)) {
-      showNotification(
-        `"${title || sourceId}" is still being added to your list. Progress saves for chapters you finish after that.`,
-        'info',
-        6000
-      );
-      return;
-    }
-
     // Tracked from another site: offer to move it here instead of adding a second entry
     const shouldTrack = await askStartTracking(
       title,
@@ -1021,11 +1293,9 @@ async function handleChapterCompletion(adapter: SiteAdapter, data: any) {
       title,
       switchFrom: linked?.mangaId,
     });
-    updateTrackingIndicator('watching');
     await startAdd(sourceId, siteName, url, title, currentPage, totalPages, linked?.mangaId);
   } catch (error) {
-    logger.error('Tracking server communication failed', error);
-    if (indicatorBase === 'checking') updateTrackingIndicator('watching');
+    logger.error('Starting tracking failed', error);
     showNotification("Couldn't reach the tracking server", 'error', 5000);
   }
 }
@@ -1066,6 +1336,15 @@ async function main() {
       }
     });
     void syncPendingOps();
+    // Saves left by a page that went away (or waiting to retry): cheap unless one is due
+    window.setInterval(() => {
+      for (const op of workingOps.values()) {
+        if (isResolvable(op)) {
+          void resumeSaves();
+          return;
+        }
+      }
+    }, 3000);
 
     let tracker: any = null;
     let trackerGeneration = 0;
@@ -1097,13 +1376,28 @@ async function main() {
         }
 
         tracker = nextTracker;
+        // No element to watch: the chapter can never complete on this page
+        if (!nextTracker.target) {
+          const issue = {
+            reason: 'tracker_not_found' as const,
+            site: trackerAdapter.getSiteName(),
+            chapterId: trackerAdapter.getChapterId(),
+            chapterNumber: trackerAdapter.getChapterNumber?.() ?? null,
+            url: location.href,
+            title: getMangaTitle(trackerAdapter),
+          };
+          void Promise.resolve(trackerAdapter.getSourceId())
+            .catch(() => null)
+            .then((sourceId) => reportTrackingIssue({ ...issue, sourceId }));
+        }
         tracker.start();
         updateTrackingIndicator('checking');
         void Promise.resolve(trackerAdapter.getSourceId())
           .then((sourceId) => isTrackingManga(sourceId, trackerAdapter.getSiteName()))
-          .then(({ isTracking }) => {
+          .then(({ isTracking, error }) => {
             if (tracker === nextTracker) {
-              updateTrackingIndicator(isTracking ? 'tracking' : 'watching');
+              // No answer isn't "not tracked": don't show it as unsaved (or offer to add it)
+              updateTrackingIndicator(error ? 'unknown' : isTracking ? 'tracking' : 'watching');
             }
           })
           .catch((err) => logger.warn('Unable to check tracking state', err));
@@ -1146,21 +1440,6 @@ async function main() {
     }
 
     let previousPath = getNavigationPath(location.pathname);
-    const navigationEvent = 'tomari:navigation';
-    const notifyNavigation = () => window.dispatchEvent(new Event(navigationEvent));
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-
-    history.pushState = function (...args) {
-      const result = originalPushState.apply(this, args);
-      notifyNavigation();
-      return result;
-    };
-    history.replaceState = function (...args) {
-      const result = originalReplaceState.apply(this, args);
-      notifyNavigation();
-      return result;
-    };
 
     const handleNavigation = () => {
       const nextPath = getNavigationPath(location.pathname);
@@ -1169,7 +1448,10 @@ async function main() {
       void restartTrackerForNavigation();
     };
 
-    window.addEventListener(navigationEvent, handleNavigation);
+    // The site's own history.pushState / replaceState can't be hooked from this (isolated)
+    // world, but the Navigation API reports them to every world: a client-side chapter change
+    // is picked up at once. The 500 ms check below covers browsers without it.
+    onUrlChange(handleNavigation);
     window.addEventListener('popstate', handleNavigation);
     window.setInterval(() => {
       if (getNavigationPath(location.pathname) !== previousPath) handleNavigation();
@@ -1223,8 +1505,36 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
           return;
         }
 
-        const { isTracking, mangaData } = await isTrackingManga(sourceId, siteName || 'unknown');
-        sendResponse({ sourceId, siteName, title, url, isTracking, mangaData });
+        const { isTracking, mangaData, error } = await isTrackingManga(
+          sourceId,
+          siteName || 'unknown'
+        );
+        // Also what the popup's "Copy debug info" shows, so a summary rather than whole lists
+        const texts = mangaData?.chapterTextList ?? [];
+        sendResponse({
+          sourceId,
+          siteName,
+          title,
+          url,
+          isTracking,
+          checkError: error ?? null,
+          chapterId: adapter?.getChapterId() ?? null,
+          chapterNumber: adapter?.getChapterNumber?.() ?? null,
+          indicator: trackingIndicatorState,
+          manga: mangaData
+            ? {
+                mangaId: mangaData.mangaId,
+                currentIndex: mangaData.currentIndex,
+                currentChap: mangaData.currentChap,
+                chapters: mangaData.slugList?.length ?? 0,
+                firstChapter: texts[0] ?? null,
+                lastChapter: texts.at(-1) ?? null,
+                chapterInList: adapter
+                  ? mangaData.slugList?.includes(adapter.getChapterId()) ?? false
+                  : null,
+              }
+            : null,
+        });
         return;
       }
 
@@ -1238,7 +1548,19 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
         }
 
         const siteName = adapter?.getSiteName?.() ?? '';
-        const { linked } = await isTrackingManga(sourceId, siteName || 'unknown');
+        const { linked, isTracking, error } = await isTrackingManga(sourceId, siteName || 'unknown');
+        // Can't tell whether it's tracked already: adding now could make a second entry
+        if (error || isTracking) {
+          showNotification(
+            error
+              ? "Couldn't check whether this manga is tracked. Try again in a moment."
+              : 'This manga is already in your list.',
+            'info',
+            5000
+          );
+          sendResponse({ started: false, error });
+          return;
+        }
         // Asked for explicitly from the popup, so show it even if this manga's prompt was muted
         const should = await askStartTracking(
           title,

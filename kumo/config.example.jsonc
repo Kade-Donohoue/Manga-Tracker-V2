@@ -59,7 +59,8 @@
   "sites": {
     // jobTimeoutMs: a scrape still running after this fails (default 5 minutes)
     "asura": { "enabled": true, "concurrency": 1, "rateLimit": { "maxJobs": 1, "perMs": 2000 }, "jobTimeoutMs": 300000 },
-    "comix": { "enabled": true, "concurrency": 1, "rateLimit": null, "jobTimeoutMs": 1200000, "chapterListGapMs": { "min": 2500, "max": 5000 } },
+    "atsumaru": { "enabled": true, "concurrency": 1, "rateLimit": null },
+    "comix": { "enabled": true, "concurrency": 1, "rateLimit": null, "jobTimeoutMs": 1200000, "chapterListGapMs": { "min": 2500, "max": 5000 }, "chapterListApi": true },
     "mangadex": { "enabled": true, "concurrency": 1, "rateLimit": null },
     "mangadotnet": { "enabled": true, "concurrency": 1, "rateLimit": null },
     "mangafire": { "enabled": true, "concurrency": 1, "rateLimit": { "maxJobs": 2, "perMs": 2000 } },

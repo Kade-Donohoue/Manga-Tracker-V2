@@ -5,6 +5,7 @@
  *
  *   pnpm release:chrome            build, upload, submit
  *   pnpm release:chrome --status   what's published / in review now (changes nothing)
+ *   pnpm release:chrome --check    whether this version could be submitted now (changes nothing)
  *
  * Settings, from the environment or extension/.env.release (gitignored):
  *   CWS_SERVICE_ACCOUNT_KEY  path to the service account's JSON key (Google Cloud > IAM >
@@ -29,6 +30,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 loadReleaseEnv(root);
 
 const statusOnly = process.argv.includes('--status');
+const checkOnly = process.argv.includes('--check');
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const zipPath = join(root, 'manga-tracker-extension-chrome.zip');
 const keyPath = (process.env.CWS_SERVICE_ACCOUNT_KEY ?? '').replace(/^~(?=\/)/, homedir());
@@ -124,6 +126,10 @@ if (versionsOf(status.publishedItemRevisionStatus).includes(version) || versions
   fail(`v${version} is already in the store. Bump "version" in package.json.`);
 if (submitted?.state === 'PENDING_REVIEW')
   fail(`Another version (${describe(submitted)}) is still in review; wait for it, or cancel it in the Developer Dashboard.`);
+if (checkOnly) {
+  console.log(`\n✔ v${version} can be submitted.`);
+  process.exit(0);
+}
 
 console.log(`\n$ pnpm build && pnpm package:chrome`);
 execFileSync('pnpm', ['build'], { cwd: root, stdio: 'inherit' });

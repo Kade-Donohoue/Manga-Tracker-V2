@@ -26,7 +26,8 @@ talks to). It's included in the source archive; in a fresh git checkout, copy `.
 | Path | What's there |
 | --- | --- |
 | `src/` | All extension code (TypeScript/React), the only input to the build |
-| `assets/`, `public/` | Icons and static files |
+| `assets/` | The icon Plasmo builds the extension's icons from |
+| `public/` | Larger icons for the store listing; not part of the build |
 | `package.json` | Dependencies, build scripts and the manifest settings Plasmo turns into `manifest.json` |
 | `pnpm-lock.yaml` | Exact dependency versions |
 | `scripts/`, `tests/` | Release tooling and live site tests; not part of the build |

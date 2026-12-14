@@ -24,6 +24,7 @@ const friendsRouter = createRouter();
 const SOURCE_NAMES: Record<string, string> = {
   mangadex: 'MangaDex',
   asura: 'Asura Scans',
+  atsumaru: 'Atsumaru',
   comix: 'Comix',
   mangaDotNet: 'MangaDot',
   mangafire: 'MangaFire',
