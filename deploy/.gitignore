@@ -1,0 +1,4 @@
+.env
+kumo.config.jsonc
+board.config.jsonc
+compose.override.yaml

@@ -17,9 +17,10 @@ export const config: PlasmoCSConfig = {
 };
 
 const version = chrome.runtime.getManifest().version;
-// Firefox has `browser`; Chrome only has `chrome`
+// Only the Firefox build's manifest has browser_specific_settings (Plasmo drops it for Chrome).
+// Not `typeof browser`: newer Chrome defines `browser` for extensions too.
 const browserName: 'chrome' | 'firefox' =
-  typeof (globalThis as { browser?: unknown }).browser !== 'undefined' ? 'firefox' : 'chrome';
+  'browser_specific_settings' in chrome.runtime.getManifest() ? 'firefox' : 'chrome';
 
 function post(msg: ExtToPage) {
   window.postMessage(msg, window.location.origin);

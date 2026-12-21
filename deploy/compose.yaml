@@ -1,0 +1,46 @@
+# Kumo, Valkey, Bull Board and a Cloudflare Tunnel as one stack. Setup: README.md here.
+# Nothing publishes a port: cloudflared reaches kumo:8080 and board:5911 on the stack's network.
+name: kumo
+
+services:
+  kumo:
+    build: ../kumo
+    image: kumo:latest
+    restart: unless-stopped
+    # Kumo's SIGTERM handler gives running jobs 30 s; Docker's default is to kill after 10
+    stop_grace_period: 40s
+    environment:
+      KUMO_PASSWORD: ${KUMO_PASSWORD:?set KUMO_PASSWORD in .env}
+      # Chrome's timezone. Cloudflare challenges a browser whose timezone doesn't match its IP's
+      # location (containers default to UTC), so this has to be where the machine is.
+      TZ: ${TZ:?set TZ in .env}
+    volumes:
+      - ./kumo.config.jsonc:/app/config.jsonc:ro
+    depends_on: [valkey]
+    # mem_limit: 2g
+
+  valkey:
+    image: valkey/valkey:8
+    restart: unless-stopped
+    # In memory only: no snapshots, no volume. Kumo re-creates the auto-update schedule on
+    # startup, so a fresh Valkey only loses job history (the board's view of past runs).
+    # BullMQ needs maxmemory-policy noeviction (the default); add "--maxmemory", "512mb" for a ceiling.
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+
+  board:
+    build: ../board
+    image: kumo-board:latest
+    restart: unless-stopped
+    volumes:
+      - ./board.config.jsonc:/app/config.jsonc:ro
+    depends_on: [valkey]
+    # Only start it on demand: uncomment, then `docker compose --profile board up -d board`
+    # profiles: [board]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on: [kumo, board]

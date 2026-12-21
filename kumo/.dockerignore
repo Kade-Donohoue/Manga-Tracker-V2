@@ -1,0 +1,7 @@
+node_modules
+dist
+# Configs hold secrets: mounted at runtime, never baked into the image
+config*.jsonc
+!config.example.jsonc
+config.json*
+*.md

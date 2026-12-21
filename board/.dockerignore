@@ -1,0 +1,4 @@
+node_modules
+config*.jsonc
+!config.example.jsonc
+*.md
