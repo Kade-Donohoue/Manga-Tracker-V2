@@ -42,7 +42,9 @@ function onMessage(event: MessageEvent) {
     setState({
       status: 'installed',
       version: data.version,
-      browser: data.browser === 'firefox' ? 'firefox' : 'chrome',
+      // This page runs in the same browser as the extension, so trust our own check first:
+      // extensions up to 1.3.0 call themselves Firefox in newer Chrome (it defines `browser`)
+      browser: detectExtensionBrowser() ?? (data.browser === 'firefox' ? 'firefox' : 'chrome'),
       signedIn: Boolean(data.signedIn),
     });
   } else if (data.type === 'DATA_CHANGED') {

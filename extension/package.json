@@ -21,7 +21,7 @@
     "package:source": "node scripts/package-source.mjs",
     "release:firefox": "node scripts/release-firefox.mjs",
     "release:chrome": "node scripts/release-chrome.mjs",
-    "release:all": "node scripts/lint-firefox.mjs && node scripts/release-chrome.mjs --check && pnpm release:firefox && pnpm release:chrome",
+    "release:all": "node scripts/lint-firefox.mjs && node scripts/release-chrome.mjs --check && pnpm release:chrome && pnpm release:firefox",
     "release": "node scripts/release.mjs",
     "lint:firefox": "node scripts/lint-firefox.mjs",
     "test:sites": "node tests/sites/run.cjs",

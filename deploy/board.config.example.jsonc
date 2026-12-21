@@ -1,0 +1,11 @@
+// Copy to board.config.jsonc. Everything else in ../board/config.example.jsonc can be added here.
+{
+  "server": {
+    // Reachable only on the stack's network (through the tunnel). Put a Cloudflare Access
+    // application in front of its hostname and fill in cloudflareAccess below.
+    "host": "0.0.0.0",
+    "port": 5911,
+    "cloudflareAccess": { "teamDomain": "", "audience": "" }
+  },
+  "redis": { "host": "valkey", "port": 6379, "password": "" }
+}

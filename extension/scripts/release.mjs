@@ -3,7 +3,7 @@
  * Guided release of both browsers: walks through RELEASING.md's steps and asks before each one
  * that changes anything.
  *
- *   pnpm release            version bump, Firefox lint, commit, Firefox release, Chrome submit
+ *   pnpm release            version bump, Firefox lint, commit, Chrome submit, Firefox release
  *   pnpm release --finish   once Chrome's review passed: turn on the site's "update available"
  *                           notice (EXTENSION_CHROME_VERSION) and deploy the server
  *
@@ -205,39 +205,43 @@ async function release() {
     }
   }
 
-  // 4. Chrome pre-check: a version still in review would stop the Chrome half after Firefox shipped
+  // 4. Chrome pre-check: a version Chrome refuses shouldn't hold up (or follow) a Firefox release
   step(4, 'Can Chrome take this version?');
-  let chromeOk = run('node', [join(root, 'scripts', 'release-chrome.mjs'), '--check']);
+  const chromeOk = run('node', [join(root, 'scripts', 'release-chrome.mjs'), '--check']);
   if (!chromeOk) {
     console.log("Chrome can't take it right now (see above).");
     if ((await ask('Release Firefox anyway?', { y: 'yes', q: 'quit' })) !== 'y') stop();
   }
 
-  // 5. Firefox
-  step(5, `Release Firefox v${version}`);
-  console.log('Signs it with Mozilla (unlisted), then publishes the .xpi and updates.json to R2.');
-  console.log('A signed version can never be signed again.');
-  let firefoxDone = false;
-  if ((await ask('Release Firefox?')) === 'y') {
-    firefoxDone = run('pnpm', ['release:firefox']);
-    if (!firefoxDone) {
-      console.log('The Firefox release failed (see above; RELEASING.md > Releasing by hand).');
-      if ((await ask('Carry on with Chrome?', { y: 'yes', q: 'quit' })) !== 'y') stop();
-    }
-  }
+  // 5. Both questions now, so the rest runs without you (Firefox's signing wait takes minutes)
+  step(5, 'Release');
+  console.log('Chrome is submitted first (its review takes hours either way), then Firefox, which');
+  console.log("waits for Mozilla's automated review (~5 min) and publishes the .xpi and updates.json to R2.");
+  console.log('A signed Firefox version can never be signed again.');
+  const doChrome = chromeOk && (await ask(`Submit Chrome v${version} for review?`)) === 'y';
+  const doFirefox = (await ask(`Release Firefox v${version}?`)) === 'y';
 
   // 6. Chrome
   step(6, `Submit Chrome v${version} for review`);
   let chromeDone = false;
-  if (!chromeOk) {
-    console.log('Skipped: Chrome refused this version in step 4.');
-  } else if ((await ask('Upload to the Chrome Web Store and submit for review?')) === 'y') {
+  if (!chromeOk) console.log('Skipped: Chrome refused this version in step 4.');
+  else if (!doChrome) console.log('Skipped.');
+  else {
     chromeDone = run('pnpm', ['release:chrome']);
-    if (!chromeDone) console.log('The Chrome submit failed (see above).');
+    if (!chromeDone) console.log('The Chrome submit failed (see above); carrying on with Firefox.');
   }
 
-  // 7. What's left
-  step(7, 'Next');
+  // 7. Firefox
+  step(7, `Release Firefox v${version}`);
+  let firefoxDone = false;
+  if (!doFirefox) console.log('Skipped.');
+  else {
+    firefoxDone = run('pnpm', ['release:firefox']);
+    if (!firefoxDone) console.log('The Firefox release failed (see above; RELEASING.md > Releasing by hand).');
+  }
+
+  // 8. What's left
+  step(8, 'Next');
   console.log(`  Firefox: ${firefoxDone ? 'released; installed copies update within a day' : 'not released'}`);
   console.log(`  Chrome:  ${chromeDone ? 'in review (hours to days)' : 'not submitted'}`);
   if (chromeDone) {
