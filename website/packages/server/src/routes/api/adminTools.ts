@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { Hono } from 'hono';
 import { createDb } from '@/db';
 import {
@@ -1263,6 +1264,7 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       .all();
     const keepRows = new Map(readers.filter((r) => r.mangaId === keepId).map((r) => [r.userID, r]));
 
+    const keptRecs = alias(recommendations, 'keptRecs');
     const statements: any[] = [];
     let moved = 0;
     let combined = 0;
@@ -1304,14 +1306,25 @@ export function registerAdminTools(router: Hono<AppBindings>) {
 
     statements.push(
       // Tracker IDs the kept manga doesn't have yet, and its group if it has none
-      db.run(
-        sql`INSERT OR IGNORE INTO ${mangaExternalIds} (mangaId, site, externalId)
-            SELECT ${keepId}, site, externalId FROM ${mangaExternalIds} WHERE mangaId = ${removeId}`
-      ),
-      db.run(
-        sql`UPDATE ${mangaData} SET mangaGroupId = (SELECT mangaGroupId FROM ${mangaData} WHERE mangaId = ${removeId})
-            WHERE mangaId = ${keepId} AND mangaGroupId IS NULL`
-      ),
+      db
+        .insert(mangaExternalIds)
+        .select(
+          db
+            .select({
+              mangaId: sql<string>`${keepId}`.as('mangaId'),
+              site: mangaExternalIds.site,
+              externalId: mangaExternalIds.externalId,
+            })
+            .from(mangaExternalIds)
+            .where(eq(mangaExternalIds.mangaId, removeId))
+        )
+        .onConflictDoNothing(),
+      db
+        .update(mangaData)
+        .set({
+          mangaGroupId: sql`(SELECT ${mangaData.mangaGroupId} FROM ${mangaData} WHERE ${mangaData.mangaId} = ${removeId})`,
+        })
+        .where(and(eq(mangaData.mangaId, keepId), isNull(mangaData.mangaGroupId))),
       db.delete(userData).where(eq(userData.mangaId, removeId)),
       // Covers picked from the removed manga by readers of a linked entry go with it
       db
@@ -1322,10 +1335,27 @@ export function registerAdminTools(router: Hono<AppBindings>) {
       // Chapter indexes point into the removed manga's list, but the times still count
       db.update(readingTimes).set({ mangaId: keepId }).where(eq(readingTimes.mangaId, removeId)),
       // A recommendation already made for the kept manga wins over the duplicate's
-      db.run(
-        sql`UPDATE OR IGNORE ${recommendations} SET mangaId = ${keepId} WHERE mangaId = ${removeId}`
+      db.delete(recommendations).where(
+        and(
+          eq(recommendations.mangaId, removeId),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(keptRecs)
+              .where(
+                and(
+                  eq(keptRecs.mangaId, keepId),
+                  eq(keptRecs.recommenderId, recommendations.recommenderId),
+                  eq(keptRecs.receiverId, recommendations.receiverId)
+                )
+              )
+          )
+        )
       ),
-      db.delete(recommendations).where(eq(recommendations.mangaId, removeId)),
+      db
+        .update(recommendations)
+        .set({ mangaId: keepId })
+        .where(eq(recommendations.mangaId, removeId)),
       db.update(userRequests).set({ mangaId: keepId }).where(eq(userRequests.mangaId, removeId)),
       // Its chapter-count stats duplicate the kept manga's
       db.delete(mangaStats).where(eq(mangaStats.mangaId, removeId)),
